@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -16,7 +17,13 @@ export default function Nav() {
   if (path === "/login") return null;
   return (
     <nav className="relative z-20 flex flex-wrap items-center gap-2 px-4 py-3 print:hidden">
-      <span className="mr-4 text-xl font-bold text-gold">✨ Lucky Draw</span>
+      <Link href="/" className="mr-4 flex items-center gap-2" title="Dongjin Electronics Co., Ltd.">
+        <Image src="/logo.png" alt="Dongjin Electronics" width={40} height={40} priority className="size-10" />
+        <span className="flex flex-col leading-tight">
+          <span className="text-xl font-bold text-gold">Lucky Draw</span>
+          <span className="text-[11px] text-white/50">Dongjin Electronics Co., Ltd.</span>
+        </span>
+      </Link>
       {links.map((l) => (
         <Link
           key={l.href}
