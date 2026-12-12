@@ -354,7 +354,7 @@ export default function DrawPage() {
         {/* เวที */}
         <div
           ref={stageRef}
-          className="glass relative flex min-h-[560px] flex-1 flex-col items-center justify-center overflow-hidden rounded-3xl p-6 text-center [&:fullscreen]:rounded-none [&:fullscreen]:bg-[#12082b]"
+          className="relative flex min-h-[560px] flex-1 flex-col items-center justify-center overflow-hidden p-6 text-center [&:fullscreen]:bg-[#12082b]"
         >
           {event && phase !== "full" && (
             <div className="absolute left-0 right-0 top-4 text-lg text-white/50 md:text-xl">{eventLabel(event)}</div>
@@ -404,14 +404,14 @@ export default function DrawPage() {
                 exit={{ opacity: 0, scale: 0.85 }}
               >
                 {shownPrize && <div className="text-2xl text-white/70 md:text-3xl">🎁 ลุ้นรางวัล: {shownPrize}</div>}
-                <div className="grid w-full grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-                  <Reel label="แผนก" value={deptText} spinKey={deptLocked ? -1 : deptKey} locked={deptLocked} size="text-[clamp(3rem,5.5vw,8rem)]" />
+                <div className="grid w-full grid-cols-1 gap-10 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                  <Reel label="แผนก" value={deptText} spinKey={deptLocked ? -1 : deptKey} locked={deptLocked} size="text-[clamp(4rem,min(8vw,14vh),12rem)]" />
                   <Reel
                     label="ชื่อพนักงาน"
                     value={nameText}
                     spinKey={phase === "nameLocked" ? -1 : nameKey}
                     locked={phase === "nameLocked"}
-                    size="text-[clamp(2.5rem,4.4vw,6.5rem)]"
+                    size="text-[clamp(3.5rem,min(6vw,11vh),10rem)]"
                   />
                 </div>
               </motion.div>
@@ -420,14 +420,14 @@ export default function DrawPage() {
             {phase === "full" && result && (
               <motion.div
                 key="full"
-                className="relative flex w-full max-w-5xl flex-col items-center gap-5"
+                className="relative flex w-full max-w-6xl flex-col items-center gap-3"
                 initial={{ opacity: 0, scale: 0.6 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ type: "spring", stiffness: 160, damping: 14 }}
               >
                 <div className="rays pointer-events-none absolute left-1/2 top-1/2 -z-10 size-[140vmin] -translate-x-1/2 -translate-y-1/2" />
                 <motion.div
-                  className="text-3xl text-white/80 md:text-4xl"
+                  className="text-3xl text-white/80 md:text-5xl"
                   initial={{ y: -20, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.2 }}
@@ -435,17 +435,18 @@ export default function DrawPage() {
                   🎉 ขอแสดงความยินดี 🎉
                 </motion.div>
                 {result.prize && (
-                  <div className="shine rounded-full bg-gradient-to-r from-rose-500 to-fuchsia-600 px-10 py-3 text-2xl font-semibold shadow-lg md:text-3xl">
+                  <div className="text-3xl font-semibold text-pink-300 drop-shadow-[0_0_20px_rgba(244,114,182,0.6)] md:text-5xl">
                     🏆 {result.prize}
                   </div>
                 )}
-                <div className="glass w-full rounded-3xl border-gold-400/40 px-6 py-8 shadow-[0_0_80px_rgba(246,195,59,0.25)]">
-                  <div className="flex flex-wrap items-center justify-center gap-3 text-2xl md:text-3xl">
-                    <span className="rounded-full bg-white/10 px-5 py-1">แผนก {result.employee.dept || "-"}</span>
-                    <span className="rounded-full bg-white/10 px-5 py-1 font-mono tracking-wider">{result.employee.code || "-"}</span>
+                <div className="w-full px-2 py-4">
+                  <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-3xl text-white/85 md:text-5xl">
+                    <span>แผนก {result.employee.dept || "-"}</span>
+                    <span className="text-white/30">|</span>
+                    <span className="tracking-wider">{result.employee.code || "-"}</span>
                   </div>
                   <motion.div
-                    className="mt-5 text-[clamp(3rem,7vw,7rem)] font-extrabold leading-tight text-gold drop-shadow-[0_0_30px_rgba(252,217,106,0.5)]"
+                    className="mt-2 text-[clamp(3.5rem,min(8vw,12vh),11rem)] font-extrabold leading-[1.25] text-gold drop-shadow-[0_0_30px_rgba(252,217,106,0.5)]"
                     initial={{ scale: 0.5, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
                     transition={{ delay: 0.35, type: "spring", stiffness: 200, damping: 12 }}
@@ -459,9 +460,9 @@ export default function DrawPage() {
                   {result.employee.name_en && (
                     <div className="mt-3 text-xl text-white/60 md:text-2xl">{result.employee.name_en}</div>
                   )}
-                  <div className="mx-auto mt-6 flex max-w-xl items-center gap-2">
+                  <div className="mx-auto mt-3 flex max-w-xl items-center gap-2">
                     <input
-                      className="input text-center"
+                      className="w-full border-b border-white/20 bg-transparent px-2 py-2 text-center text-lg outline-none placeholder:text-white/35 focus:border-gold-400"
                       placeholder="📝 หมายเหตุ (ถ้ามี) เช่น รับแทนโดย..."
                       value={note}
                       onChange={(e) => {
@@ -520,10 +521,10 @@ export default function DrawPage() {
       </Modal>
 
       {/* ผู้โชคดีล่าสุด */}
-      <aside className="glass flex w-full flex-col rounded-2xl p-4 lg:w-80">
+      <aside className="flex w-full flex-col px-2 py-4 lg:w-80">
         <h2 className="mb-3 font-semibold text-gold-200">🏆 ผู้โชคดีล่าสุด{event ? `: ${event.name}` : ""}</h2>
         {eventWinners.length === 0 && <p className="text-sm text-white/50">ยังไม่มีผู้โชคดี</p>}
-        <ol className="flex flex-col gap-2 overflow-auto lg:max-h-[75vh]">
+        <ol className="flex flex-col gap-3 overflow-auto lg:max-h-[75vh]">
           <AnimatePresence initial={false}>
             {eventWinners.slice(0, 30).map((w) => (
               <motion.li
@@ -531,7 +532,7 @@ export default function DrawPage() {
                 layout
                 initial={{ opacity: 0, x: 30 }}
                 animate={{ opacity: 1, x: 0 }}
-                className={`rounded-xl bg-white/5 px-3 py-2 text-sm ${w.status === "forfeited" ? "opacity-40" : ""}`}
+                className={`py-1.5 text-sm ${w.status === "forfeited" ? "opacity-40" : ""}`}
               >
                 <div className={`font-medium ${w.status === "forfeited" ? "line-through" : ""}`}>{w.employee?.name}</div>
                 <div className="text-xs text-white/50">
@@ -550,12 +551,8 @@ export default function DrawPage() {
 
 function Reel({ label, value, spinKey, locked, size }: { label: string; value: string; spinKey: number; locked: boolean; size: string }) {
   return (
-    <div
-      className={`relative rounded-3xl border px-4 py-6 transition-colors duration-500 ${
-        locked ? "border-gold-400/70 bg-gold-400/10 shadow-[0_0_60px_rgba(246,195,59,0.3)]" : "border-white/15 bg-black/25"
-      }`}
-    >
-      <div className="mb-2 flex items-center justify-center gap-2 text-xl text-white/60 md:text-2xl">
+    <div className="relative">
+      <div className="flex items-center justify-center gap-2 text-2xl text-white/60 md:text-3xl">
         {label}
         {locked && (
           <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} className="text-emerald-300">
@@ -563,7 +560,7 @@ function Reel({ label, value, spinKey, locked, size }: { label: string; value: s
           </motion.span>
         )}
       </div>
-      <SlotText value={value} spinKey={spinKey} locked={locked} className={`${size} font-bold leading-tight`} />
+      <SlotText value={value} spinKey={spinKey} locked={locked} className={`${size} font-extrabold leading-[1.35]`} />
     </div>
   );
 }

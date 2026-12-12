@@ -16,7 +16,7 @@ export default function SlotText({
 }) {
   return (
     <motion.div
-      className={`relative w-full overflow-hidden py-2 ${className}`}
+      className={`relative w-full overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_22%,black_78%,transparent)] ${className}`}
       animate={locked ? { scale: [1, 1.18, 1] } : { scale: 1 }}
       transition={{ duration: 0.5, ease: "easeOut" }}
     >
