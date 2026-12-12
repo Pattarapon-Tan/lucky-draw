@@ -10,10 +10,11 @@
 
 :root {
   color-scheme: dark;
+  /* สีพื้นสำรอง: ถ้าเบราว์เซอร์วาดไม่ทันจะเห็นเป็นม่วงเข้มแทนจอดำ */
+  background-color: #12082b;
 }
 
 body {
-  background: radial-gradient(ellipse at top, #2a1458 0%, #12082b 45%, #07030f 100%) fixed;
   color: #f4efff;
   font-family: var(--font-sans);
 }
@@ -25,19 +26,23 @@ body {
   overflow: hidden;
   pointer-events: none;
   z-index: 0;
+  /* พื้นหลังอยู่ในชั้น fixed นี้แทน background-attachment: fixed ที่ทำให้ Chrome กะพริบ */
+  background: radial-gradient(ellipse at top, #2a1458 0%, #12082b 45%, #07030f 100%);
 }
 .bg-orbs span {
   position: absolute;
   width: 40vmax;
   height: 40vmax;
   border-radius: 9999px;
-  filter: blur(90px);
-  opacity: 0.35;
+  /* ขอบฟุ้งด้วย gradient แทน filter: blur ขนาดใหญ่ซึ่งกินหน่วยความจำ GPU มาก */
+  background: radial-gradient(circle, var(--c) 0%, transparent 70%);
+  opacity: 0.45;
+  will-change: transform;
   animation: float 22s ease-in-out infinite alternate;
 }
-.bg-orbs span:nth-child(1) { background: #7c3aed; top: -10vmax; left: -10vmax; }
-.bg-orbs span:nth-child(2) { background: #db2777; bottom: -15vmax; right: -10vmax; animation-delay: -7s; }
-.bg-orbs span:nth-child(3) { background: #f59e0b; top: 30%; left: 45%; width: 25vmax; height: 25vmax; opacity: 0.18; animation-delay: -14s; }
+.bg-orbs span:nth-child(1) { --c: #7c3aed; top: -10vmax; left: -10vmax; }
+.bg-orbs span:nth-child(2) { --c: #db2777; bottom: -15vmax; right: -10vmax; animation-delay: -7s; }
+.bg-orbs span:nth-child(3) { --c: #f59e0b; top: 30%; left: 45%; width: 25vmax; height: 25vmax; opacity: 0.25; animation-delay: -14s; }
 @keyframes float {
   0% { transform: translate(0, 0) scale(1); }
   100% { transform: translate(6vmax, 4vmax) scale(1.15); }
