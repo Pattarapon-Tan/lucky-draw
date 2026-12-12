@@ -18,50 +18,65 @@ type Phase = "idle" | "spin" | "nameLocked" | "full";
 type DrawResult = Omit<Winner, "employee" | "event"> & { employee: Employee; remaining: number };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const pick = (pool: string[], prev: string) => {
-  let next = pool[Math.floor(Math.random() * pool.length)];
-  if (pool.length > 1) while (next === prev) next = pool[Math.floor(Math.random() * pool.length)];
-  return next;
-};
 const CUSTOM = "__custom__";
 
+/** สลับลำดับแบบสุ่ม (Fisher-Yates) */
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** วนรายการตามลำดับไปเรื่อย ๆ โดยข้ามค่า skip (ค่าจริงที่กำลังจะออก) */
+function cycler(list: string[]) {
+  let i = 0;
+  return (skip?: string) => {
+    for (let n = 0; n < list.length; n++) {
+      const v = list[i++ % list.length];
+      if (v !== skip) return v;
+    }
+    return "…"; // ทุกรายการตรงกับค่าจริง (เช่น มีแผนกเดียว)
+  };
+}
+
+/** เวลาของช่วงชะลอ: รายการที่ k จาก n ค้างไว้นานขึ้นเรื่อย ๆ จาก fastMs ไปถึง slowMs */
+const slowDelay = (k: number, n: number, fastMs: number, slowMs: number) => fastMs + (slowMs - fastMs) * (k / n) ** 2;
+const slowDuration = (n: number, fastMs: number, slowMs: number) => {
+  let t = 0;
+  for (let k = 1; k <= n; k++) t += slowDelay(k, n, fastMs, slowMs);
+  return t;
+};
+
 /**
- * วงล้อ: หมุนเร็วจนกว่า ready() จะเป็นจริง แล้วค่อย ๆ ช้าลงเรื่อย ๆ ภายใน slowDur ms
- * และหยุดพอดีที่ค่าจริง (final)
+ * วงล้อ: หมุนเร็วจนกว่า ready() จะเป็นจริง แล้วค่อย ๆ ช้าลงอีก slowItems รายการ
+ * และหยุดที่ค่าจริง (final) โดยรายการก่อนหน้าจะไม่ซ้ำกับค่าจริง
  */
 async function reel(opts: {
   show: (v: string) => void;
-  pool: () => string[];
+  next: () => string;
   final: () => string;
   ready: () => boolean;
   stop: () => boolean;
   fastMs: number;
   slowMs: number;
-  slowDur: number;
+  slowItems: number;
   onStep?: () => void;
 }) {
-  let prev = "";
-  const step = (v?: string) => {
-    prev = v ?? pick(opts.pool(), prev);
-    opts.show(prev);
+  const step = (v: string) => {
+    opts.show(v);
     opts.onStep?.();
   };
   while (!opts.stop() && !opts.ready()) {
-    step();
+    step(opts.next());
     await sleep(opts.fastMs);
   }
-  const s2 = performance.now();
-  for (;;) {
+  for (let k = 1; k <= opts.slowItems; k++) {
     if (opts.stop()) return;
-    const elapsed = performance.now() - s2;
-    const t = Math.min(1, elapsed / opts.slowDur);
-    const delay = opts.fastMs + (opts.slowMs - opts.fastMs) * t * t;
-    if (elapsed + delay >= opts.slowDur) {
-      await sleep(Math.min(opts.slowMs, Math.max(0, opts.slowDur - elapsed)));
-      break;
-    }
-    step();
-    await sleep(delay);
+    step(opts.next());
+    await sleep(slowDelay(k, opts.slowItems, opts.fastMs, opts.slowMs));
   }
   if (!opts.stop()) step(opts.final());
 }
@@ -93,6 +108,8 @@ export default function DrawPage() {
   const [noteSaved, setNoteSaved] = useState(false);
 
   const alive = useRef(true);
+  // ลำดับรายชื่อที่สลับแบบสุ่มครั้งแรกที่กดสุ่ม ใช้ต่อไปจนกว่าจะออกจากหน้านี้
+  const order = useRef<{ list: Employee[]; names: (skip?: string) => string; depts: (skip?: string) => string } | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => setSoundEnabled(sound), [sound]);
@@ -165,7 +182,7 @@ export default function DrawPage() {
     startLoop();
 
     // ยิง API ไปพร้อมกับเริ่มหมุนทันที
-    const st: { res?: DrawResult; failed?: Error; deptDoneAt: number; sameDept: string[] } = { deptDoneAt: 0, sameDept: [] };
+    const st: { res?: DrawResult; failed?: Error; deptDoneAt: number } = { deptDoneAt: 0 };
     void api<DrawResult>("/api/draw", {
       method: "POST",
       json: { eventId: eventId || null, prizeId: activePrize?.id ?? null, prize: prizeName, excludeWinners },
@@ -173,27 +190,36 @@ export default function DrawPage() {
       .then((r) => (st.res = r))
       .catch((e: Error) => (st.failed = e));
 
-    const depts = [...new Set(employees.map((e) => e.dept).filter(Boolean))];
-    const allNames = employees.map((e) => e.name);
+    if (!order.current) {
+      const list = shuffle(employees);
+      order.current = {
+        list,
+        names: cycler(list.map((e) => e.name)),
+        depts: cycler([...new Set(list.map((e) => e.dept).filter(Boolean))]),
+      };
+    }
+    const ord = order.current;
+    const finalDept = () => (st.res ? st.res.employee.dept || "-" : undefined);
+    const finalName = () => st.res?.employee.name;
+    let sameDept: ((skip?: string) => string) | null = null;
 
     const stop = () => !alive.current || !!st.failed;
-    const { deptSeconds, nameSeconds, slowSeconds, fastMs, slowMs } = settings;
+    const { deptSeconds, nameSeconds, slowItems, fastMs, slowMs } = settings;
     const t0 = performance.now();
-    const deptSlow = Math.min(slowSeconds, deptSeconds) * 1000;
-    const nameSlow = Math.min(slowSeconds, nameSeconds) * 1000;
+    const slowMsTotal = slowDuration(slowItems, fastMs, slowMs);
     await Promise.all([
       reel({
         show: (v) => {
           setDeptText(v);
           setDeptKey((k) => k + 1);
         },
-        pool: () => depts,
-        final: () => st.res!.employee.dept || "-",
-        ready: () => !!st.res && performance.now() - t0 >= deptSeconds * 1000 - deptSlow,
+        next: () => ord.depts(finalDept()),
+        final: () => finalDept()!,
+        ready: () => !!st.res && performance.now() - t0 >= deptSeconds * 1000 - slowMsTotal,
         stop,
         fastMs,
         slowMs,
-        slowDur: deptSlow,
+        slowItems,
         onStep: () => tick("dept"),
       }).then(() => {
         if (stop() || !st.res) return;
@@ -201,8 +227,8 @@ export default function DrawPage() {
         burst();
         setDeptLocked(true);
         const dept = st.res.employee.dept;
-        const same = employees.filter((e) => e.dept === dept).map((e) => e.name);
-        st.sameDept = same.length >= 3 ? same : allNames;
+        const same = ord.list.filter((e) => e.dept === dept && e.name !== st.res!.employee.name).map((e) => e.name);
+        sameDept = same.length >= 2 ? cycler(same) : null; // คนในแผนกน้อยเกินไป ใช้รายชื่อทั้งหมด
         st.deptDoneAt = performance.now();
       }),
       reel({
@@ -210,13 +236,13 @@ export default function DrawPage() {
           setNameText(v);
           setNameKey((k) => k + 1);
         },
-        pool: () => (st.deptDoneAt ? st.sameDept : allNames),
-        final: () => st.res!.employee.name,
-        ready: () => !!st.res && !!st.deptDoneAt && performance.now() - st.deptDoneAt >= nameSeconds * 1000 - nameSlow,
+        next: () => (sameDept ?? ord.names)(finalName()),
+        final: () => finalName()!,
+        ready: () => !!st.res && !!st.deptDoneAt && performance.now() - st.deptDoneAt >= nameSeconds * 1000 - slowMsTotal,
         stop,
         fastMs,
         slowMs,
-        slowDur: nameSlow,
+        slowItems,
         onStep: () => st.deptDoneAt && tick("name"),
       }),
     ]);
@@ -508,7 +534,7 @@ export default function DrawPage() {
         <div className="flex flex-col gap-4">
           <Slider label="เวลาหมุนแผนก" unit="วินาที" min={2} max={15} step={0.5} k="deptSeconds" s={settings} set={updateSettings} />
           <Slider label="เวลาหมุนชื่อ (หลังแผนกหยุด)" unit="วินาที" min={2} max={20} step={0.5} k="nameSeconds" s={settings} set={updateSettings} />
-          <Slider label="ช่วงค่อย ๆ ช้าลงก่อนหยุด" unit="วินาที" min={1} max={10} step={0.5} k="slowSeconds" s={settings} set={updateSettings} />
+          <Slider label="จำนวนรายการช่วงค่อย ๆ ช้าลงก่อนหยุด" unit="รายการ" min={1} max={30} step={1} k="slowItems" s={settings} set={updateSettings} />
           <Slider label="ความเร็วตอนหมุน (น้อย = เร็ว)" unit="ms/รอบ" min={30} max={200} step={10} k="fastMs" s={settings} set={updateSettings} />
           <Slider label="ความช้าก่อนหยุด (มาก = ช้า)" unit="ms/รอบ" min={200} max={1500} step={50} k="slowMs" s={settings} set={updateSettings} />
           <Slider label="ระดับเสียง" unit="%" min={0} max={1} step={0.05} k="volume" s={settings} set={updateSettings} pct />

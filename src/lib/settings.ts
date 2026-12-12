@@ -5,7 +5,7 @@ import { useStoredString } from "./useStored";
 export type DrawSettings = {
   deptSeconds: number; // เวลาหมุนแผนกทั้งหมด
   nameSeconds: number; // เวลาหมุนชื่อหลังแผนกหยุด
-  slowSeconds: number; // ช่วงชะลอก่อนหยุด
+  slowItems: number; // จำนวนรายการที่ค่อย ๆ ช้าลงก่อนแสดงรายการจริง
   fastMs: number; // ความเร็วตอนหมุนเร็ว (ms ต่อรอบ)
   slowMs: number; // ความช้าก่อนหยุด (ms ต่อรอบ)
   volume: number; // 0-1
@@ -15,7 +15,7 @@ export type DrawSettings = {
 export const DEFAULT_SETTINGS: DrawSettings = {
   deptSeconds: 5,
   nameSeconds: 6,
-  slowSeconds: 3,
+  slowItems: 8,
   fastMs: 50,
   slowMs: 550,
   volume: 0.8,
