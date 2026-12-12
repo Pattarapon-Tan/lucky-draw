@@ -94,7 +94,7 @@ export default function WinnersPage() {
   const won = shown.filter((w) => w.status === "won").length;
 
   return (
-    <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pb-8">
+    <div className="relative z-10 flex w-full flex-col gap-4 px-4 pb-8">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-2xl font-bold">
           ผู้โชคดี{" "}

@@ -102,7 +102,7 @@ export default function PrizesPage() {
   const totalWon = selected?.prizes.reduce((s, p) => s + (wonCount.get(p.id) ?? 0), 0) ?? 0;
 
   return (
-    <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pb-8">
+    <div className="relative z-10 flex w-full flex-col gap-4 px-4 pb-8">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-2xl font-bold">งาน & ของรางวัล</h1>
         <button className="btn-gold" onClick={() => setEventForm({ name: "", event_date: "" })}>

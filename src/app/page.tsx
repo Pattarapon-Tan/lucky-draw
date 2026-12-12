@@ -398,20 +398,20 @@ export default function DrawPage() {
             {(phase === "spin" || phase === "nameLocked") && (
               <motion.div
                 key="reels"
-                className="flex w-full max-w-[1600px] flex-col items-center gap-8"
+                className="flex w-full flex-col items-center gap-6"
                 initial={{ opacity: 0, y: 30 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.85 }}
               >
                 {shownPrize && <div className="text-2xl text-white/70 md:text-3xl">🎁 ลุ้นรางวัล: {shownPrize}</div>}
-                <div className="grid w-full grid-cols-1 gap-10 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-                  <Reel label="แผนก" value={deptText} spinKey={deptLocked ? -1 : deptKey} locked={deptLocked} size="text-[clamp(4rem,min(8vw,14vh),12rem)]" />
+                <div className="flex w-full flex-col gap-6">
+                  <Reel label="แผนก" value={deptText} spinKey={deptLocked ? -1 : deptKey} locked={deptLocked} size="text-[clamp(4rem,min(9vw,13vh),13rem)]" />
                   <Reel
                     label="ชื่อพนักงาน"
                     value={nameText}
                     spinKey={phase === "nameLocked" ? -1 : nameKey}
                     locked={phase === "nameLocked"}
-                    size="text-[clamp(3.5rem,min(6vw,11vh),10rem)]"
+                    size="text-[clamp(3.5rem,min(8vw,13vh),12rem)]"
                   />
                 </div>
               </motion.div>
@@ -420,7 +420,7 @@ export default function DrawPage() {
             {phase === "full" && result && (
               <motion.div
                 key="full"
-                className="relative flex w-full max-w-6xl flex-col items-center gap-3"
+                className="relative flex w-full flex-col items-center gap-3"
                 initial={{ opacity: 0, scale: 0.6 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ type: "spring", stiffness: 160, damping: 14 }}
@@ -521,10 +521,10 @@ export default function DrawPage() {
       </Modal>
 
       {/* ผู้โชคดีล่าสุด */}
-      <aside className="flex w-full flex-col px-2 py-4 lg:w-80">
+      <aside className="glass flex w-full flex-col rounded-2xl p-4 lg:w-80">
         <h2 className="mb-3 font-semibold text-gold-200">🏆 ผู้โชคดีล่าสุด{event ? `: ${event.name}` : ""}</h2>
         {eventWinners.length === 0 && <p className="text-sm text-white/50">ยังไม่มีผู้โชคดี</p>}
-        <ol className="flex flex-col gap-3 overflow-auto lg:max-h-[75vh]">
+        <ol className="flex flex-col gap-2 overflow-auto lg:max-h-[75vh]">
           <AnimatePresence initial={false}>
             {eventWinners.slice(0, 30).map((w) => (
               <motion.li
@@ -532,7 +532,7 @@ export default function DrawPage() {
                 layout
                 initial={{ opacity: 0, x: 30 }}
                 animate={{ opacity: 1, x: 0 }}
-                className={`py-1.5 text-sm ${w.status === "forfeited" ? "opacity-40" : ""}`}
+                className={`rounded-xl bg-white/5 px-3 py-2 text-sm ${w.status === "forfeited" ? "opacity-40" : ""}`}
               >
                 <div className={`font-medium ${w.status === "forfeited" ? "line-through" : ""}`}>{w.employee?.name}</div>
                 <div className="text-xs text-white/50">

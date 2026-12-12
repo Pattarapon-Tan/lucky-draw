@@ -137,7 +137,7 @@ export default function EmployeesPage() {
   );
 
   return (
-    <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pb-8">
+    <div className="relative z-10 flex w-full flex-col gap-4 px-4 pb-8">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-2xl font-bold">
           รายชื่อพนักงาน <span className="text-base font-normal text-white/50">({list.length.toLocaleString()} คน)</span>
