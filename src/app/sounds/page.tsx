@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useDrawSettings } from "@/lib/settings";
-import { DEFAULT_SLOTS, previewSlot, SLOTS, type SlotConfig, type SlotKey } from "@/lib/sound";
+import { builtinOptions, DEFAULT_SLOTS, previewSlot, SLOTS, type SlotConfig, type SlotKey } from "@/lib/sound";
 import { useSoundLibrary } from "@/lib/useSoundLibrary";
 import type { Sound } from "@/lib/types";
 
@@ -114,7 +114,9 @@ export default function SoundsPage() {
             <tbody>
               {SLOTS.map((slot) => {
                 const c = settings.sounds[slot.key];
-                const missing = c.source !== "builtin" && c.source !== "none" && !sounds.some((s) => s.id === c.source);
+                const builtins = builtinOptions(slot.key);
+                const missing =
+                  c.source !== "none" && !builtins.some((b) => b.id === c.source) && !sounds.some((s) => s.id === c.source);
                 return (
                   <tr key={slot.key} className="border-t border-white/5">
                     <td className="px-3 py-2">
@@ -124,17 +126,27 @@ export default function SoundsPage() {
                     <td className="px-3 py-2">
                       <select
                         aria-label={`เสียง ${slot.label}`}
-                        className="input w-auto min-w-[200px] [&>option]:bg-[#1b0f3a]"
+                        className="input w-auto min-w-[200px] [&_optgroup]:bg-[#1b0f3a] [&_option]:bg-[#1b0f3a]"
                         value={c.source}
                         onChange={(e) => setSlot(slot.key, { source: e.target.value })}
                       >
-                        {slot.builtin && <option value="builtin">🎵 เสียงในตัว</option>}
                         <option value="none">🔇 ปิดเสียง</option>
-                        {sounds.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
+                        <optgroup label="เสียงในตัว">
+                          {builtins.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              🎵 {b.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                        {sounds.length > 0 && (
+                          <optgroup label="เสียงที่อัปโหลด">
+                            {sounds.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                📁 {s.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
                         {missing && <option value={c.source}>(ไม่พบไฟล์)</option>}
                       </select>
                     </td>

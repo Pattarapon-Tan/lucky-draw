@@ -6,16 +6,16 @@ let enabled = true;
 let volume = 0.8;
 
 export type SlotKey = "start" | "loop" | "tickDept" | "tickName" | "lock" | "win";
-/** source: "builtin" = เสียงเริ่มต้น, "none" = ปิด, อื่น ๆ = id ของเสียงที่อัปโหลด */
+/** source: id ของเสียงในตัว ("builtin" = แบบแรก, "b:..." = แบบอื่น), "none" = ปิด, อื่น ๆ = id ของเสียงที่อัปโหลด */
 export type SlotConfig = { source: string; volume: number };
 
-export const SLOTS: { key: SlotKey; label: string; hint: string; builtin: boolean }[] = [
-  { key: "start", label: "เริ่มหมุน", hint: "ดังครั้งเดียวตอนกดเริ่มสุ่ม", builtin: true },
-  { key: "loop", label: "เพลงระหว่างหมุน", hint: "เล่นวนจนกว่าชื่อจะหยุด", builtin: true },
-  { key: "tickDept", label: "ติ๊กวงล้อแผนก", hint: "ดังทุกครั้งที่แผนกเปลี่ยน", builtin: true },
-  { key: "tickName", label: "ติ๊กวงล้อชื่อ", hint: "ดังทุกครั้งที่ชื่อเปลี่ยน (หลังแผนกหยุด)", builtin: true },
-  { key: "lock", label: "วงล้อหยุด", hint: "ดังตอนแผนกหยุดและชื่อหยุด", builtin: true },
-  { key: "win", label: "ประกาศผู้โชคดี", hint: "ดังตอนขึ้นประกาศเต็ม", builtin: true },
+export const SLOTS: { key: SlotKey; label: string; hint: string }[] = [
+  { key: "start", label: "เริ่มหมุน", hint: "ดังครั้งเดียวตอนกดเริ่มสุ่ม" },
+  { key: "loop", label: "เพลงระหว่างหมุน", hint: "เล่นวนจนกว่าชื่อจะหยุด" },
+  { key: "tickDept", label: "ติ๊กวงล้อแผนก", hint: "ดังทุกครั้งที่แผนกเปลี่ยน" },
+  { key: "tickName", label: "ติ๊กวงล้อชื่อ", hint: "ดังทุกครั้งที่ชื่อเปลี่ยน (หลังแผนกหยุด)" },
+  { key: "lock", label: "วงล้อหยุด", hint: "ดังตอนแผนกหยุดและชื่อหยุด" },
+  { key: "win", label: "ประกาศผู้โชคดี", hint: "ดังตอนขึ้นประกาศเต็ม" },
 ];
 
 export const DEFAULT_SLOTS: Record<SlotKey, SlotConfig> = {
@@ -72,15 +72,16 @@ function slotGain(key: SlotKey) {
 }
 
 /** เล่นเสียงของจังหวะนั้นตามที่ตั้งค่าไว้ */
-function play(key: SlotKey, builtin: () => void) {
+function play(key: Exclude<SlotKey, "loop">) {
   const c = ac();
   if (!c) return;
   const src = slots[key]?.source ?? "builtin";
   if (src === "none") return;
-  // เสียงที่อัปโหลดถูกลบไปแล้ว → กลับไปใช้เสียงเริ่มต้น
-  if (src === "builtin" || !urls[src]) {
+  const list = PRESETS[key];
+  // เสียงในตัว หรือเสียงที่อัปโหลดถูกลบไปแล้ว → ใช้เสียงในตัว
+  if (!urls[src]) {
     out = slotGain(key);
-    builtin();
+    (list.find((x) => x.id === src) ?? list[0]).play();
     out = null;
     return;
   }
@@ -100,7 +101,7 @@ export function startLoop() {
   const c = ac();
   const src = slots.loop?.source ?? "none";
   if (!c || src === "none") return;
-  if (src === "builtin" || !urls[src]) return startBuiltinLoop(c);
+  if (!urls[src]) return startBuiltinLoop(c, LOOPS.find((x) => x.id === src) ?? LOOPS[0]);
   const token = ++loopToken;
   void loadBuffer(urls[src]).then((buf) => {
     if (!buf || loopNode || token !== loopToken) return;
@@ -116,26 +117,17 @@ export function startLoop() {
   });
 }
 
-/** เพลงในตัว: กลองรัว + เบสเต้นเป็นจังหวะ 16 ส่วน (130 BPM) */
-function startBuiltinLoop(c: AudioContext) {
+function startBuiltinLoop(c: AudioContext, loop: LoopPreset) {
   const gain = c.createGain();
   gain.connect(slotGain("loop"));
-  const bass = [110, 110, 130.81, 146.83]; // A A C D
   let i = 0;
   const step = () => {
     out = gain;
-    const n = i % 16;
-    noiseBurst(0, 0.07, n % 4 === 0 ? 0.14 : 0.07, "highpass", 2500); // กลองแสนร์รัว
-    if (n % 4 === 0) {
-      tone(55, 0, 0.18, "sine", 0.45); // กลองเบส
-      tone(bass[(i >> 4) % 4], 0, 0.22, "sawtooth", 0.06, 0.01);
-    }
-    if (n === 8) tone(bass[(i >> 4) % 4] * 2, 0, 0.15, "triangle", 0.08);
+    loop.step(i++);
     out = null;
-    i++;
   };
   step();
-  builtinLoop = { timer: setInterval(step, 60000 / 130 / 4), gain };
+  builtinLoop = { timer: setInterval(step, 60000 / loop.bpm / 4), gain };
 }
 
 /** หยุดเพลงระหว่างหมุนแบบค่อย ๆ เบาลง */
@@ -230,80 +222,396 @@ function noiseBurst(at: number, dur: number, vol: number, filter: BiquadFilterTy
   return { f, t };
 }
 
-/** เสียงวูบตอนเริ่มหมุน */
-export function spinStart() {
-  play("start", builtinStart);
-}
-function builtinStart() {
-  const b = noiseBurst(0, 0.6, 0.35, "bandpass", 300, 2);
-  if (b) b.f.frequency.exponentialRampToValueAtTime(3000, b.t + 0.5);
-  tone(220, 0, 0.4, "sine", 0.15, 0.05);
-}
+/* ---------- ตัวช่วยสังเคราะห์เสียง ---------- */
 
-/** เสียงติ๊กของวงล้อ: แผนกเสียงต่ำ ชื่อเสียงสูง */
-export function tick(kind: "dept" | "name" = "dept") {
-  play(kind === "dept" ? "tickDept" : "tickName", () => builtinTick(kind));
-}
-function builtinTick(kind: "dept" | "name") {
-  if (kind === "dept") {
-    tone(520, 0, 0.06, "triangle", 0.22);
-    noiseBurst(0, 0.03, 0.08, "highpass", 2000);
-  } else {
-    tone(1250, 0, 0.04, "square", 0.05);
-    tone(2500, 0, 0.03, "sine", 0.06);
-  }
-}
-
-/** เสียงระฆังตอนวงล้อหยุด */
-export function lock() {
-  play("lock", builtinLock);
-}
-function builtinLock() {
-  tone(110, 0, 0.35, "sine", 0.5, 0.002);
-  noiseBurst(0, 0.12, 0.2, "lowpass", 400);
-  tone(880, 0.02, 1.4, "sine", 0.25);
-  tone(1320, 0.02, 1.0, "sine", 0.12);
-  tone(1760, 0.02, 0.7, "sine", 0.06);
-}
-
-/** แตรประกาศผล + เสียงปรบมือ */
-export function fanfare() {
-  play("win", builtinFanfare);
-}
-function builtinFanfare() {
+/** เสียงไล่ระดับความถี่ (ขึ้นหรือลง) */
+function sweep(f0: number, f1: number, at: number, dur: number, type: OscillatorType, vol: number) {
   const c = ac();
   if (!c) return;
-  const brass = (f: number, at: number, dur: number, vol: number) => {
-    const t = c.currentTime + at;
-    const lp = c.createBiquadFilter();
-    lp.type = "lowpass";
-    lp.frequency.setValueAtTime(800, t);
-    lp.frequency.linearRampToValueAtTime(3500, t + 0.08);
-    lp.connect(env(c, t, 0.03, dur, vol));
-    for (const detune of [-8, 8]) {
-      const o = c.createOscillator();
-      o.type = "sawtooth";
-      o.frequency.value = f;
-      o.detune.value = detune;
-      o.connect(lp);
-      o.start(t);
-      o.stop(t + dur + 0.05);
-    }
-  };
-  // ตะ-ตะ-ตะ-ต้าาา
-  [523.25, 523.25, 523.25].forEach((f, i) => brass(f, i * 0.13, 0.12, 0.12));
-  brass(698.46, 0.42, 0.35, 0.14);
-  brass(587.33, 0.8, 0.2, 0.12);
-  [523.25, 659.25, 783.99, 1046.5].forEach((f) => brass(f, 1.05, 1.6, 0.08));
-  // กลองทิมปานี
-  [0, 0.42, 1.05].forEach((at) => tone(65, at, 0.6, "sine", 0.5, 0.003));
-  // ฉาบ
-  noiseBurst(1.05, 1.8, 0.18, "highpass", 6000);
-  // เสียงปรบมือ: เสียงตบมือสั้น ๆ แบบสุ่มนาน ~3 วินาที
-  for (let i = 0; i < 140; i++) {
-    const at = 1.1 + Math.random() * 3 * Math.sqrt(Math.random());
-    noiseBurst(at, 0.05 + Math.random() * 0.04, 0.08 + Math.random() * 0.1, "bandpass", 1000 + Math.random() * 1500, 0.8);
+  const t = c.currentTime + at;
+  const osc = c.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(f0, t);
+  osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  osc.connect(env(c, t, 0.005, dur, vol));
+  osc.start(t);
+  osc.stop(t + dur + 0.05);
+}
+
+/** เสียงแตรทองเหลือง (sawtooth สองตัวเพี้ยนนิดหน่อย + ฟิลเตอร์เปิดออก) */
+function brass(f: number, at: number, dur: number, vol: number) {
+  const c = ac();
+  if (!c) return;
+  const t = c.currentTime + at;
+  const lp = c.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.setValueAtTime(800, t);
+  lp.frequency.linearRampToValueAtTime(3500, t + 0.08);
+  lp.connect(env(c, t, 0.03, dur, vol));
+  for (const detune of [-8, 8]) {
+    const o = c.createOscillator();
+    o.type = "sawtooth";
+    o.frequency.value = f;
+    o.detune.value = detune;
+    o.connect(lp);
+    o.start(t);
+    o.stop(t + dur + 0.05);
   }
+}
+
+/** เสียงปรบมือ: เสียงตบมือสั้น ๆ แบบสุ่ม */
+function applause(at: number, seconds: number, claps: number) {
+  for (let i = 0; i < claps; i++) {
+    const t = at + Math.random() * seconds * Math.sqrt(Math.random());
+    noiseBurst(t, 0.05 + Math.random() * 0.04, 0.08 + Math.random() * 0.1, "bandpass", 1000 + Math.random() * 1500, 0.8);
+  }
+}
+
+/** กลองรัว (สแนร์ถี่ ๆ ค่อย ๆ ดังขึ้น) */
+function snareRoll(at: number, dur: number, from: number, to: number) {
+  const n = Math.round(dur / 0.035);
+  for (let i = 0; i < n; i++) noiseBurst(at + i * 0.035, 0.05, from + ((to - from) * i) / n, "highpass", 2200);
+}
+
+const C = { c4: 261.63, e4: 329.63, g4: 392, a4: 440, c5: 523.25, d5: 587.33, e5: 659.25, f5: 698.46, g5: 783.99, a5: 880, c6: 1046.5, e6: 1318.5, g6: 1568, c7: 2093 };
+
+type Preset = { id: string; label: string; play: () => void };
+type LoopPreset = { id: string; label: string; bpm: number; step: (i: number) => void };
+type TickPreset = { id: string; label: string; play: (high: boolean) => void };
+
+/* ---------- เริ่มหมุน ---------- */
+const STARTS: Preset[] = [
+  {
+    id: "builtin",
+    label: "วูบ",
+    play: () => {
+      const b = noiseBurst(0, 0.6, 0.35, "bandpass", 300, 2);
+      if (b) b.f.frequency.exponentialRampToValueAtTime(3000, b.t + 0.5);
+      tone(220, 0, 0.4, "sine", 0.15, 0.05);
+    },
+  },
+  {
+    id: "b:riser",
+    label: "ไต่ระดับขึ้น",
+    play: () => {
+      sweep(180, 1400, 0, 0.9, "sawtooth", 0.07);
+      sweep(90, 700, 0, 0.9, "square", 0.04);
+      const b = noiseBurst(0, 0.9, 0.2, "bandpass", 500, 3);
+      if (b) b.f.frequency.exponentialRampToValueAtTime(6000, b.t + 0.85);
+    },
+  },
+  {
+    id: "b:boom",
+    label: "กลองตูม",
+    play: () => {
+      sweep(140, 45, 0, 0.5, "sine", 0.6);
+      noiseBurst(0, 0.25, 0.25, "lowpass", 600);
+      noiseBurst(0.18, 0.15, 0.2, "highpass", 1800);
+    },
+  },
+  {
+    id: "b:magic",
+    label: "ประกายเวทมนตร์",
+    play: () => [C.c6, C.e6, C.g6, C.c7, C.g6, C.c7].forEach((f, i) => tone(f, i * 0.05, 0.5, "sine", 0.12)),
+  },
+  {
+    id: "b:go",
+    label: "ปี๊บ ปี๊บ ปู๊น",
+    play: () => {
+      tone(C.a4, 0, 0.15, "square", 0.08);
+      tone(C.a4, 0.3, 0.15, "square", 0.08);
+      tone(C.a5, 0.6, 0.4, "square", 0.08);
+    },
+  },
+];
+
+/* ---------- เพลงระหว่างหมุน (เรียก step ทุกโน้ตตัวที่ 16) ---------- */
+const LOOPS: LoopPreset[] = [
+  {
+    id: "builtin",
+    label: "กลองรัว + เบส",
+    bpm: 130,
+    step: (i) => {
+      const n = i % 16;
+      const bass = [110, 110, 130.81, 146.83][(i >> 4) % 4];
+      noiseBurst(0, 0.07, n % 4 === 0 ? 0.14 : 0.07, "highpass", 2500);
+      if (n % 4 === 0) {
+        tone(55, 0, 0.18, "sine", 0.45);
+        tone(bass, 0, 0.22, "sawtooth", 0.06, 0.01);
+      }
+      if (n === 8) tone(bass * 2, 0, 0.15, "triangle", 0.08);
+    },
+  },
+  {
+    id: "b:roll",
+    label: "กลองรัวล้วน",
+    bpm: 190,
+    step: (i) => {
+      const n = i % 16;
+      noiseBurst(0, 0.06, 0.07 + (n / 16) * 0.08, "highpass", 2200);
+      noiseBurst(0.04, 0.05, 0.05, "highpass", 2400);
+      if (n === 0) tone(60, 0, 0.3, "sine", 0.4);
+    },
+  },
+  {
+    id: "b:clock",
+    label: "นาฬิกาลุ้นระทึก",
+    bpm: 120,
+    step: (i) => {
+      const n = i % 16;
+      if (n % 2 === 0) tone(n % 4 === 0 ? 1800 : 1350, 0, 0.03, "square", 0.05);
+      if (n === 0 || n === 3) tone(50, 0, 0.25, "sine", 0.5); // ตุบ-ตุบ หัวใจ
+      if (n === 0 && (i >> 4) % 2 === 1) tone(C.a4 / 2, 0, 1.6, "triangle", 0.05, 0.3);
+    },
+  },
+  {
+    id: "b:arcade",
+    label: "อาร์เคด 8 บิต",
+    bpm: 140,
+    step: (i) => {
+      const n = i % 16;
+      const chords = [
+        [C.c5, C.e5, C.g5],
+        [C.a4, C.c5, C.e5],
+        [C.f5 / 2, C.a4, C.c5],
+        [C.g4, 493.88, C.d5],
+      ];
+      const ch = chords[(i >> 4) % 4];
+      tone(ch[n % 3] * (n % 6 < 3 ? 1 : 2), 0, 0.08, "square", 0.045);
+      if (n % 4 === 0) tone(ch[0] / 4, 0, 0.18, "triangle", 0.2);
+      if (n % 4 === 2) noiseBurst(0, 0.03, 0.05, "highpass", 5000);
+    },
+  },
+  {
+    id: "b:gameshow",
+    label: "เกมโชว์สนุก ๆ",
+    bpm: 124,
+    step: (i) => {
+      const n = i % 16;
+      const root = [C.c4, C.c4, 220, 196][(i >> 4) % 4];
+      if (n % 4 === 0) tone(root / 2, 0, 0.15, "triangle", 0.3); // เบสเด้ง
+      if (n % 4 === 2) tone(root, 0, 0.12, "triangle", 0.18);
+      if (n % 8 === 4) [1, 1.26, 1.5].forEach((r) => tone(root * 2 * r, 0, 0.12, "sawtooth", 0.025)); // คอร์ดจังหวะยก
+      if (n % 2 === 0) noiseBurst(0, 0.03, n % 4 === 0 ? 0.05 : 0.08, "highpass", 7000);
+      if (n === 4 || n === 12) noiseBurst(0, 0.12, 0.12, "bandpass", 1800, 0.7); // ตบมือ
+    },
+  },
+  {
+    id: "b:heart",
+    label: "หัวใจเต้นแรง",
+    bpm: 104,
+    step: (i) => {
+      const n = i % 8;
+      if (n === 0) tone(48, 0, 0.22, "sine", 0.6);
+      if (n === 2) tone(44, 0, 0.18, "sine", 0.4);
+      if (i % 32 === 0) sweep(220, 330, 0, 2.2, "sine", 0.04);
+    },
+  },
+];
+
+/* ---------- ติ๊กวงล้อ (high = เสียงสูงสำหรับวงล้อชื่อ) ---------- */
+const TICKS: TickPreset[] = [
+  {
+    id: "builtin",
+    label: "ติ๊ก",
+    play: (high) => {
+      if (!high) {
+        tone(520, 0, 0.06, "triangle", 0.22);
+        noiseBurst(0, 0.03, 0.08, "highpass", 2000);
+      } else {
+        tone(1250, 0, 0.04, "square", 0.05);
+        tone(2500, 0, 0.03, "sine", 0.06);
+      }
+    },
+  },
+  {
+    id: "b:wood",
+    label: "เคาะไม้",
+    play: (high) => {
+      tone(high ? 1400 : 900, 0, 0.05, "sine", 0.3, 0.001);
+      noiseBurst(0, 0.02, 0.06, "bandpass", high ? 2500 : 1600, 4);
+    },
+  },
+  {
+    id: "b:click",
+    label: "คลิกกลไก",
+    play: (high) => {
+      noiseBurst(0, 0.012, 0.25, "highpass", high ? 5000 : 3000);
+      tone(high ? 3000 : 2000, 0, 0.01, "square", 0.03, 0.001);
+    },
+  },
+  {
+    id: "b:pop",
+    label: "ฟองป๊อป",
+    play: (high) => sweep(high ? 700 : 350, high ? 1600 : 900, 0, 0.06, "sine", 0.25),
+  },
+  {
+    id: "b:blip",
+    label: "บี๊ปเกม",
+    play: (high) => tone(high ? 990 : 660, 0, 0.05, "square", 0.05, 0.001),
+  },
+  {
+    id: "b:chime",
+    label: "กริ๊งเล็ก",
+    play: (high) => {
+      tone(high ? 2637 : 1760, 0, 0.12, "sine", 0.1, 0.001);
+      tone(high ? 5274 : 3520, 0, 0.06, "sine", 0.03, 0.001);
+    },
+  },
+];
+
+/* ---------- วงล้อหยุด ---------- */
+const LOCKS: Preset[] = [
+  {
+    id: "builtin",
+    label: "ระฆัง",
+    play: () => {
+      tone(110, 0, 0.35, "sine", 0.5, 0.002);
+      noiseBurst(0, 0.12, 0.2, "lowpass", 400);
+      tone(880, 0.02, 1.4, "sine", 0.25);
+      tone(1320, 0.02, 1.0, "sine", 0.12);
+      tone(1760, 0.02, 0.7, "sine", 0.06);
+    },
+  },
+  {
+    id: "b:boom",
+    label: "ตูมหนัก ๆ",
+    play: () => {
+      sweep(120, 35, 0, 0.9, "sine", 0.7);
+      noiseBurst(0, 0.6, 0.3, "lowpass", 300);
+      noiseBurst(0, 0.08, 0.2, "highpass", 3000);
+    },
+  },
+  {
+    id: "b:dingdong",
+    label: "ติ๊ง-ต่อง",
+    play: () => {
+      [C.e6, C.c6].forEach((f, i) => {
+        tone(f, i * 0.28, 1.0, "sine", 0.22, 0.002);
+        tone(f * 2, i * 0.28, 0.4, "sine", 0.05, 0.002);
+      });
+    },
+  },
+  {
+    id: "b:stab",
+    label: "คอร์ดกระแทก",
+    play: () => {
+      [C.c4, C.e4, C.g4, C.c5].forEach((f) => brass(f, 0, 0.35, 0.09));
+      tone(65, 0, 0.4, "sine", 0.5, 0.002);
+    },
+  },
+  {
+    id: "b:laser",
+    label: "เลเซอร์",
+    play: () => {
+      sweep(1800, 180, 0, 0.35, "square", 0.08);
+      sweep(1200, 120, 0.02, 0.35, "sawtooth", 0.05);
+    },
+  },
+  {
+    id: "b:coin",
+    label: "เหรียญกริ๊ง",
+    play: () => {
+      tone(988, 0, 0.08, "square", 0.07);
+      tone(1319, 0.08, 0.5, "square", 0.07);
+      noiseBurst(0.05, 0.3, 0.05, "highpass", 8000);
+    },
+  },
+];
+
+/* ---------- ประกาศผู้โชคดี ---------- */
+const WINS: Preset[] = [
+  {
+    id: "builtin",
+    label: "แตร + ปรบมือ",
+    play: () => {
+      // ตะ-ตะ-ตะ-ต้าาา
+      [C.c5, C.c5, C.c5].forEach((f, i) => brass(f, i * 0.13, 0.12, 0.12));
+      brass(C.f5, 0.42, 0.35, 0.14);
+      brass(C.d5, 0.8, 0.2, 0.12);
+      [C.c5, C.e5, C.g5, C.c6].forEach((f) => brass(f, 1.05, 1.6, 0.08));
+      [0, 0.42, 1.05].forEach((at) => tone(65, at, 0.6, "sine", 0.5, 0.003));
+      noiseBurst(1.05, 1.8, 0.18, "highpass", 6000);
+      applause(1.1, 3, 140);
+    },
+  },
+  {
+    id: "b:arcade",
+    label: "จิงเกิ้ลชนะ 8 บิต",
+    play: () => {
+      [C.c5, C.e5, C.g5, C.c6, C.g5, C.c6].forEach((f, i) => tone(f, i * 0.09, 0.09, "square", 0.07));
+      [C.c6, C.e6, C.g6].forEach((f) => tone(f, 0.6, 0.9, "square", 0.04));
+      [C.c4, C.g4, C.c5].forEach((f, i) => tone(f / 2, i * 0.18, 0.18, "triangle", 0.25));
+      tone(C.c4 / 2, 0.6, 0.9, "triangle", 0.25);
+    },
+  },
+  {
+    id: "b:sparkle",
+    label: "ประกายวิเศษ",
+    play: () => {
+      const notes = [C.c6, C.e6, C.g6, C.c7, 2637, 3136];
+      for (let i = 0; i < 40; i++) tone(notes[Math.floor(Math.random() * notes.length)], Math.random() * 2.2, 0.4, "sine", 0.06);
+      [C.c4, C.e4, C.g4, C.c5].forEach((f) => tone(f, 0, 2.6, "triangle", 0.06, 0.4));
+      sweep(400, 3000, 0, 0.6, "sine", 0.05);
+    },
+  },
+  {
+    id: "b:cheer",
+    label: "ปรบมือ + เชียร์",
+    play: () => {
+      applause(0, 4, 220);
+      sweep(1200, 2600, 0.3, 0.35, "sine", 0.06); // ผิวปาก
+      sweep(2600, 1500, 0.65, 0.3, "sine", 0.05);
+      const crowd = noiseBurst(0, 3.5, 0.08, "bandpass", 700, 0.6);
+      if (crowd) crowd.f.frequency.linearRampToValueAtTime(1000, crowd.t + 1);
+    },
+  },
+  {
+    id: "b:triumph",
+    label: "คอร์ดยิ่งใหญ่",
+    play: () => {
+      snareRoll(0, 0.9, 0.04, 0.14);
+      [C.c4 / 2, C.c4, C.e4, C.g4, C.c5, C.e5].forEach((f) => brass(f, 0.9, 2.2, 0.06));
+      tone(55, 0.9, 1.2, "sine", 0.6, 0.002);
+      noiseBurst(0.9, 2.2, 0.16, "highpass", 6000);
+    },
+  },
+  {
+    id: "b:drumroll",
+    label: "กลองรัว + ฉาบ",
+    play: () => {
+      snareRoll(0, 1.6, 0.03, 0.18);
+      tone(60, 1.6, 0.6, "sine", 0.65, 0.002);
+      noiseBurst(1.6, 2.5, 0.22, "highpass", 5000);
+      applause(1.8, 2.5, 100);
+    },
+  },
+];
+
+const PRESETS: Record<Exclude<SlotKey, "loop">, Preset[]> = {
+  start: STARTS,
+  tickDept: TICKS.map((t) => ({ id: t.id, label: t.label, play: () => t.play(false) })),
+  tickName: TICKS.map((t) => ({ id: t.id, label: t.label, play: () => t.play(true) })),
+  lock: LOCKS,
+  win: WINS,
+};
+
+/** รายชื่อเสียงในตัวของแต่ละจังหวะ สำหรับหน้าตั้งค่า */
+export function builtinOptions(key: SlotKey): { id: string; label: string }[] {
+  return (key === "loop" ? LOOPS : PRESETS[key]).map(({ id, label }) => ({ id, label }));
+}
+
+export function spinStart() {
+  play("start");
+}
+export function tick(kind: "dept" | "name" = "dept") {
+  play(kind === "dept" ? "tickDept" : "tickName");
+}
+export function lock() {
+  play("lock");
+}
+export function fanfare() {
+  play("win");
 }
 
 /** ทดลองเสียงในหน้าตั้งค่า */
