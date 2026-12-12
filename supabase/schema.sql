@@ -49,3 +49,12 @@ create index if not exists winners_prize_id_idx on public.winners(prize_id);
 
 alter table public.events enable row level security;
 alter table public.prizes enable row level security;
+
+-- คลังเสียง (เหมือนไฟล์ migrations/003_sounds.sql)
+create table if not exists public.sounds (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  path text not null,
+  created_at timestamptz not null default now()
+);
+alter table public.sounds enable row level security;

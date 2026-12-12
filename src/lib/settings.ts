@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from "react";
+import { DEFAULT_SLOTS, type SlotConfig, type SlotKey } from "./sound";
 import { useStoredString } from "./useStored";
 
 export type DrawSettings = {
@@ -8,6 +9,7 @@ export type DrawSettings = {
   fastMs: number; // ความเร็วตอนหมุนเร็ว (ms ต่อรอบ)
   slowMs: number; // ความช้าก่อนหยุด (ms ต่อรอบ)
   volume: number; // 0-1
+  sounds: Record<SlotKey, SlotConfig>; // เสียงแต่ละจังหวะ
 };
 
 export const DEFAULT_SETTINGS: DrawSettings = {
@@ -17,6 +19,7 @@ export const DEFAULT_SETTINGS: DrawSettings = {
   fastMs: 50,
   slowMs: 550,
   volume: 0.8,
+  sounds: DEFAULT_SLOTS,
 };
 
 /** ตั้งค่าการสุ่ม เก็บใน localStorage */
@@ -24,7 +27,8 @@ export function useDrawSettings() {
   const [raw, setRaw] = useStoredString("ld_settings", "");
   const settings = useMemo<DrawSettings>(() => {
     try {
-      return { ...DEFAULT_SETTINGS, ...(raw ? JSON.parse(raw) : {}) };
+      const saved = raw ? JSON.parse(raw) : {};
+      return { ...DEFAULT_SETTINGS, ...saved, sounds: { ...DEFAULT_SLOTS, ...saved.sounds } };
     } catch {
       return DEFAULT_SETTINGS;
     }
@@ -33,6 +37,10 @@ export function useDrawSettings() {
     (patch: Partial<DrawSettings>) => setRaw(JSON.stringify({ ...settings, ...patch })),
     [settings, setRaw],
   );
-  const reset = useCallback(() => setRaw(JSON.stringify(DEFAULT_SETTINGS)), [setRaw]);
+  /** คืนค่าเริ่มต้นของการหมุน (ไม่แตะการตั้งค่าเสียงแต่ละจังหวะ) */
+  const reset = useCallback(
+    () => setRaw(JSON.stringify({ ...DEFAULT_SETTINGS, sounds: settings.sounds })),
+    [setRaw, settings.sounds],
+  );
   return { settings, update, reset };
 }

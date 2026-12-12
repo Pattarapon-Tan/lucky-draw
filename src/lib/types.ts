@@ -35,3 +35,5 @@ export type Winner = {
   employee: Employee;
   event: { name: string; event_date: string | null } | null;
 };
+
+export type Sound = { id: string; name: string; path: string; url: string; created_at: string };

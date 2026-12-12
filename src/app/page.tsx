@@ -8,7 +8,8 @@ import { burst, celebrate } from "@/lib/confetti";
 import { eventLabel } from "@/lib/date";
 import Modal from "@/components/Modal";
 import { DEFAULT_SETTINGS, useDrawSettings, type DrawSettings } from "@/lib/settings";
-import { fanfare, lock, preview, setSoundEnabled, setVolume, spinStart, tick } from "@/lib/sound";
+import { fanfare, lock, preview, setSoundEnabled, setVolume, spinStart, startLoop, stopLoop, tick } from "@/lib/sound";
+import { useSoundLibrary } from "@/lib/useSoundLibrary";
 import type { DrawEvent, Employee, Prize, Winner } from "@/lib/types";
 import { useStoredBool, useStoredString } from "@/lib/useStored";
 
@@ -78,6 +79,7 @@ export default function DrawPage() {
   const [sound, setSound] = useStoredBool("ld_sound", true);
   const { settings, update: updateSettings, reset: resetSettings } = useDrawSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  useSoundLibrary(settings.sounds);
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [deptText, setDeptText] = useState("");
@@ -159,6 +161,7 @@ export default function DrawPage() {
     setDeptLocked(false);
     setPhase("spin");
     spinStart();
+    startLoop();
 
     // ยิง API ไปพร้อมกับเริ่มหมุนทันที
     const st: { res?: DrawResult; failed?: Error; deptDoneAt: number; sameDept: string[] } = { deptDoneAt: 0, sameDept: [] };
@@ -216,6 +219,7 @@ export default function DrawPage() {
         onStep: () => st.deptDoneAt && tick("name"),
       }),
     ]);
+    stopLoop();
     if (!alive.current) return;
     if (st.failed || !st.res) {
       setError(st.failed?.message ?? "สุ่มไม่สำเร็จ");
@@ -282,7 +286,7 @@ export default function DrawPage() {
 
   return (
     <div className="relative z-10 flex flex-1 flex-col gap-4 px-4 pb-6 lg:flex-row">
-      <section className="flex flex-1 flex-col gap-4">
+      <section className="flex min-w-0 flex-1 flex-col gap-4">
         {/* แถบตั้งค่า */}
         <div className="glass flex flex-wrap items-center gap-3 rounded-2xl p-3">
           <select
@@ -354,7 +358,7 @@ export default function DrawPage() {
         {/* เวที */}
         <div
           ref={stageRef}
-          className="relative flex min-h-[560px] flex-1 flex-col items-center justify-center overflow-hidden p-6 text-center [&:fullscreen]:bg-[#12082b]"
+          className="relative flex min-h-[560px] min-w-0 flex-1 flex-col items-center justify-center overflow-hidden p-6 text-center [&:fullscreen]:bg-[#12082b]"
         >
           {event && phase !== "full" && (
             <div className="absolute left-0 right-0 top-4 text-lg text-white/50 md:text-xl">{eventLabel(event)}</div>
@@ -446,16 +450,13 @@ export default function DrawPage() {
                     <span className="tracking-wider">{result.employee.code || "-"}</span>
                   </div>
                   <motion.div
-                    className="mt-2 text-[clamp(3.5rem,min(8vw,12vh),11rem)] font-extrabold leading-[1.25] text-gold drop-shadow-[0_0_30px_rgba(252,217,106,0.5)]"
+                    title={result.employee.name}
+                    className="mt-2 truncate px-[0.1em] text-[clamp(3.5rem,min(8vw,12vh),11rem)] font-extrabold leading-[1.25] text-gold drop-shadow-[0_0_30px_rgba(252,217,106,0.5)]"
                     initial={{ scale: 0.5, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
                     transition={{ delay: 0.35, type: "spring", stiffness: 200, damping: 12 }}
                   >
-                    {result.employee.name.split(" ").map((part, i) => (
-                      <span key={i} className="inline-block whitespace-nowrap px-[0.15em]">
-                        {part}
-                      </span>
-                    ))}
+                    {result.employee.name}
                   </motion.div>
                   {result.employee.name_en && (
                     <div className="mt-3 text-xl text-white/60 md:text-2xl">{result.employee.name_en}</div>
@@ -505,7 +506,10 @@ export default function DrawPage() {
           <Slider label="ความเร็วตอนหมุน (น้อย = เร็ว)" unit="ms/รอบ" min={30} max={200} step={10} k="fastMs" s={settings} set={updateSettings} />
           <Slider label="ความช้าก่อนหยุด (มาก = ช้า)" unit="ms/รอบ" min={200} max={1500} step={50} k="slowMs" s={settings} set={updateSettings} />
           <Slider label="ระดับเสียง" unit="%" min={0} max={1} step={0.05} k="volume" s={settings} set={updateSettings} pct />
-          <p className="text-xs text-white/50">ค่าที่ปรับจะถูกจำไว้ในเบราว์เซอร์เครื่องนี้ (LocalStorage)</p>
+          <p className="text-xs text-white/50">
+            ค่าที่ปรับจะถูกจำไว้ในเบราว์เซอร์เครื่องนี้ (LocalStorage) · เปลี่ยนเสียงแต่ละจังหวะได้ที่เมนู{" "}
+            <a href="/sounds" className="text-gold-300 underline">🔊 เสียง</a>
+          </p>
           <div className="flex flex-wrap justify-end gap-2">
             <button className="btn-ghost mr-auto" onClick={() => { setSound(true); preview(); }}>
               🔈 ทดลองเสียง
@@ -581,7 +585,7 @@ function Slider({
   min: number;
   max: number;
   step: number;
-  k: keyof DrawSettings;
+  k: Exclude<keyof DrawSettings, "sounds">;
   s: DrawSettings;
   set: (p: Partial<DrawSettings>) => void;
   pct?: boolean;

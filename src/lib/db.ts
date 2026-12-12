@@ -33,11 +33,11 @@ export function ok(data: unknown, status = 200) {
   return NextResponse.json(data, { status });
 }
 
-export function fail(err: unknown, status = 500) {
+export function fail(err: unknown, status: number = 500) {
   const e = err as { message?: string; code?: string };
   let message = e?.message ?? "เกิดข้อผิดพลาด";
   if (e?.code === "42P01" || e?.code === "PGRST205" || e?.code === "42703" || e?.code === "PGRST200" || e?.code === "PGRST204") {
-    message = "ฐานข้อมูลยังไม่อัปเดต: กรุณารันไฟล์ supabase/migrations/002_events_prizes_notes.sql ใน Supabase SQL Editor";
+    message = "ฐานข้อมูลยังไม่อัปเดต: กรุณารันไฟล์ใน supabase/migrations/ (002 และ 003) ใน Supabase SQL Editor";
   } else if (e?.code === "23505") {
     message = "รหัสพนักงานนี้มีอยู่แล้ว";
     status = 409;

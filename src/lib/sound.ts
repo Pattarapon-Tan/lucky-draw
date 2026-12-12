@@ -1,9 +1,140 @@
-// เสียงทั้งหมดสังเคราะห์ด้วย Web Audio API (ไม่ต้องโหลดไฟล์เสียง)
+// เสียงเริ่มต้นสังเคราะห์ด้วย Web Audio API และเปลี่ยนเป็นไฟล์เสียงที่อัปโหลดได้ทีละจังหวะ
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let noise: AudioBuffer | null = null;
 let enabled = true;
 let volume = 0.8;
+
+export type SlotKey = "start" | "loop" | "tickDept" | "tickName" | "lock" | "win";
+/** source: "builtin" = เสียงเริ่มต้น, "none" = ปิด, อื่น ๆ = id ของเสียงที่อัปโหลด */
+export type SlotConfig = { source: string; volume: number };
+
+export const SLOTS: { key: SlotKey; label: string; hint: string; builtin: boolean }[] = [
+  { key: "start", label: "เริ่มหมุน", hint: "ดังครั้งเดียวตอนกดเริ่มสุ่ม", builtin: true },
+  { key: "loop", label: "เพลงระหว่างหมุน", hint: "เล่นวนจนกว่าชื่อจะหยุด", builtin: false },
+  { key: "tickDept", label: "ติ๊กวงล้อแผนก", hint: "ดังทุกครั้งที่แผนกเปลี่ยน", builtin: true },
+  { key: "tickName", label: "ติ๊กวงล้อชื่อ", hint: "ดังทุกครั้งที่ชื่อเปลี่ยน (หลังแผนกหยุด)", builtin: true },
+  { key: "lock", label: "วงล้อหยุด", hint: "ดังตอนแผนกหยุดและชื่อหยุด", builtin: true },
+  { key: "win", label: "ประกาศผู้โชคดี", hint: "ดังตอนขึ้นประกาศเต็ม", builtin: true },
+];
+
+export const DEFAULT_SLOTS: Record<SlotKey, SlotConfig> = {
+  start: { source: "builtin", volume: 1 },
+  loop: { source: "none", volume: 0.6 },
+  tickDept: { source: "builtin", volume: 1 },
+  tickName: { source: "builtin", volume: 1 },
+  lock: { source: "builtin", volume: 1 },
+  win: { source: "builtin", volume: 1 },
+};
+
+let slots: Record<SlotKey, SlotConfig> = DEFAULT_SLOTS;
+let urls: Record<string, string> = {};
+const slotGains = new Map<SlotKey, GainNode>();
+const buffers = new Map<string, Promise<AudioBuffer | null>>();
+let out: AudioNode | null = null; // ปลายทางของเสียงสังเคราะห์ที่กำลังเล่น
+let loopNode: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+let loopToken = 0; // กันเพลงที่โหลดเสร็จช้ากว่าการสั่งหยุด
+
+/** ตั้งค่าเสียงแต่ละจังหวะ และ url ของเสียงที่อัปโหลด (id -> url) */
+export function configureSounds(cfg: Record<SlotKey, SlotConfig>, soundUrls: Record<string, string>) {
+  slots = cfg;
+  urls = soundUrls;
+  for (const [k, g] of slotGains) g.gain.value = cfg[k]?.volume ?? 1;
+  // โหลดไฟล์ไว้ล่วงหน้า
+  for (const c of Object.values(cfg)) if (urls[c.source]) void loadBuffer(urls[c.source]);
+}
+
+function loadBuffer(url: string) {
+  const c = ac();
+  if (!c) return Promise.resolve(null);
+  let p = buffers.get(url);
+  if (!p) {
+    p = fetch(url)
+      .then((r) => r.arrayBuffer())
+      .then((b) => c.decodeAudioData(b))
+      .catch(() => null);
+    buffers.set(url, p);
+  }
+  return p;
+}
+
+function slotGain(key: SlotKey) {
+  const c = ac()!;
+  let g = slotGains.get(key);
+  if (!g) {
+    g = c.createGain();
+    g.connect(master!);
+    slotGains.set(key, g);
+  }
+  g.gain.value = slots[key]?.volume ?? 1;
+  return g;
+}
+
+/** เล่นเสียงของจังหวะนั้นตามที่ตั้งค่าไว้ */
+function play(key: SlotKey, builtin: () => void) {
+  const c = ac();
+  if (!c) return;
+  const src = slots[key]?.source ?? "builtin";
+  if (src === "none") return;
+  // เสียงที่อัปโหลดถูกลบไปแล้ว → กลับไปใช้เสียงเริ่มต้น
+  if (src === "builtin" || !urls[src]) {
+    out = slotGain(key);
+    builtin();
+    out = null;
+    return;
+  }
+  const g = slotGain(key);
+  void loadBuffer(urls[src]).then((buf) => {
+    if (!buf) return;
+    const node = c.createBufferSource();
+    node.buffer = buf;
+    node.connect(g);
+    node.start();
+  });
+}
+
+/** เริ่มเพลงระหว่างหมุน (ถ้าตั้งไว้) */
+export function startLoop() {
+  stopLoop(0);
+  const c = ac();
+  const src = slots.loop?.source;
+  if (!c || !src || !urls[src]) return;
+  const token = ++loopToken;
+  void loadBuffer(urls[src]).then((buf) => {
+    if (!buf || loopNode || token !== loopToken) return;
+    const gain = c.createGain();
+    gain.gain.value = 1;
+    gain.connect(slotGain("loop"));
+    const node = c.createBufferSource();
+    node.buffer = buf;
+    node.loop = true;
+    node.connect(gain);
+    node.start();
+    loopNode = { src: node, gain };
+  });
+}
+
+/** หยุดเพลงระหว่างหมุนแบบค่อย ๆ เบาลง */
+export function stopLoop(fadeSec = 0.8) {
+  loopToken++;
+  if (!loopNode || !ctx) return;
+  const { src, gain } = loopNode;
+  loopNode = null;
+  const t = ctx.currentTime;
+  gain.gain.setValueAtTime(gain.gain.value, t);
+  gain.gain.linearRampToValueAtTime(0.0001, t + fadeSec);
+  src.stop(t + fadeSec + 0.05);
+}
+
+/** ทดลองเล่นเสียงของจังหวะเดียว */
+export function previewSlot(key: SlotKey) {
+  if (key === "loop") {
+    startLoop();
+    setTimeout(() => stopLoop(), 4000);
+    return;
+  }
+  ({ start: spinStart, tickDept: () => tick("dept"), tickName: () => tick("name"), lock, win: fanfare } as const)[key]();
+}
 
 export const setSoundEnabled = (v: boolean) => {
   enabled = v;
@@ -33,7 +164,7 @@ function env(c: AudioContext, start: number, attack: number, dur: number, vol: n
   g.gain.setValueAtTime(0.0001, start);
   g.gain.exponentialRampToValueAtTime(vol, start + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-  g.connect(master!);
+  g.connect(out ?? master!);
   return g;
 }
 
@@ -67,6 +198,9 @@ function noiseBurst(at: number, dur: number, vol: number, filter: BiquadFilterTy
 
 /** เสียงวูบตอนเริ่มหมุน */
 export function spinStart() {
+  play("start", builtinStart);
+}
+function builtinStart() {
   const b = noiseBurst(0, 0.6, 0.35, "bandpass", 300, 2);
   if (b) b.f.frequency.exponentialRampToValueAtTime(3000, b.t + 0.5);
   tone(220, 0, 0.4, "sine", 0.15, 0.05);
@@ -74,6 +208,9 @@ export function spinStart() {
 
 /** เสียงติ๊กของวงล้อ: แผนกเสียงต่ำ ชื่อเสียงสูง */
 export function tick(kind: "dept" | "name" = "dept") {
+  play(kind === "dept" ? "tickDept" : "tickName", () => builtinTick(kind));
+}
+function builtinTick(kind: "dept" | "name") {
   if (kind === "dept") {
     tone(520, 0, 0.06, "triangle", 0.22);
     noiseBurst(0, 0.03, 0.08, "highpass", 2000);
@@ -85,6 +222,9 @@ export function tick(kind: "dept" | "name" = "dept") {
 
 /** เสียงระฆังตอนวงล้อหยุด */
 export function lock() {
+  play("lock", builtinLock);
+}
+function builtinLock() {
   tone(110, 0, 0.35, "sine", 0.5, 0.002);
   noiseBurst(0, 0.12, 0.2, "lowpass", 400);
   tone(880, 0.02, 1.4, "sine", 0.25);
@@ -94,6 +234,9 @@ export function lock() {
 
 /** แตรประกาศผล + เสียงปรบมือ */
 export function fanfare() {
+  play("win", builtinFanfare);
+}
+function builtinFanfare() {
   const c = ac();
   if (!c) return;
   const brass = (f: number, at: number, dur: number, vol: number) => {
