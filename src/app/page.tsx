@@ -6,7 +6,9 @@ import SlotText from "@/components/SlotText";
 import { api } from "@/lib/api";
 import { burst, celebrate } from "@/lib/confetti";
 import { eventLabel } from "@/lib/date";
-import { fanfare, lock, setSoundEnabled, tick } from "@/lib/sound";
+import Modal from "@/components/Modal";
+import { DEFAULT_SETTINGS, useDrawSettings, type DrawSettings } from "@/lib/settings";
+import { fanfare, lock, preview, setSoundEnabled, setVolume, spinStart, tick } from "@/lib/sound";
 import type { DrawEvent, Employee, Prize, Winner } from "@/lib/types";
 import { useStoredBool, useStoredString } from "@/lib/useStored";
 
@@ -21,35 +23,45 @@ const pick = (pool: string[], prev: string) => {
 };
 const CUSTOM = "__custom__";
 
-/** หมุนเร็วจนกว่าจะรู้ผลและครบเวลาขั้นต่ำ แล้วค่อย ๆ ช้าลงจนหยุดที่ค่าจริง */
+/**
+ * วงล้อ: หมุนเร็วจนกว่า ready() จะเป็นจริง แล้วค่อย ๆ ช้าลงเรื่อย ๆ ภายใน slowDur ms
+ * และหยุดพอดีที่ค่าจริง (final)
+ */
 async function reel(opts: {
   show: (v: string) => void;
   pool: () => string[];
-  final: () => string | undefined;
+  final: () => string;
+  ready: () => boolean;
   stop: () => boolean;
-  minMs: number;
+  fastMs: number;
   slowMs: number;
+  slowDur: number;
   onStep?: () => void;
 }) {
-  const start = performance.now();
   let prev = "";
-  const step = () => {
-    prev = pick(opts.pool(), prev);
+  const step = (v?: string) => {
+    prev = v ?? pick(opts.pool(), prev);
     opts.show(prev);
     opts.onStep?.();
   };
-  while (!opts.stop() && (performance.now() - start < opts.minMs || opts.final() === undefined)) {
+  while (!opts.stop() && !opts.ready()) {
     step();
-    await sleep(55);
+    await sleep(opts.fastMs);
   }
   const s2 = performance.now();
-  while (!opts.stop()) {
-    const t = (performance.now() - s2) / opts.slowMs;
-    if (t >= 1) break;
+  for (;;) {
+    if (opts.stop()) return;
+    const elapsed = performance.now() - s2;
+    const t = Math.min(1, elapsed / opts.slowDur);
+    const delay = opts.fastMs + (opts.slowMs - opts.fastMs) * t * t;
+    if (elapsed + delay >= opts.slowDur) {
+      await sleep(Math.min(opts.slowMs, Math.max(0, opts.slowDur - elapsed)));
+      break;
+    }
     step();
-    await sleep(55 + 380 * t * t * t);
+    await sleep(delay);
   }
-  if (!opts.stop()) opts.show(opts.final()!);
+  if (!opts.stop()) step(opts.final());
 }
 
 export default function DrawPage() {
@@ -64,6 +76,8 @@ export default function DrawPage() {
   const [customPrize, setCustomPrize] = useState("");
   const [excludeWinners, setExcludeWinners] = useStoredBool("ld_exclude", true);
   const [sound, setSound] = useStoredBool("ld_sound", true);
+  const { settings, update: updateSettings, reset: resetSettings } = useDrawSettings();
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [deptText, setDeptText] = useState("");
@@ -79,6 +93,7 @@ export default function DrawPage() {
   const stageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => setSoundEnabled(sound), [sound]);
+  useEffect(() => setVolume(settings.volume), [settings.volume]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -143,6 +158,7 @@ export default function DrawPage() {
     setNoteSaved(false);
     setDeptLocked(false);
     setPhase("spin");
+    spinStart();
 
     // ยิง API ไปพร้อมกับเริ่มหมุนทันที
     const st: { res?: DrawResult; failed?: Error; deptDoneAt: number; sameDept: string[] } = { deptDoneAt: 0, sameDept: [] };
@@ -157,6 +173,10 @@ export default function DrawPage() {
     const allNames = employees.map((e) => e.name);
 
     const stop = () => !alive.current || !!st.failed;
+    const { deptSeconds, nameSeconds, slowSeconds, fastMs, slowMs } = settings;
+    const t0 = performance.now();
+    const deptSlow = Math.min(slowSeconds, deptSeconds) * 1000;
+    const nameSlow = Math.min(slowSeconds, nameSeconds) * 1000;
     await Promise.all([
       reel({
         show: (v) => {
@@ -164,11 +184,13 @@ export default function DrawPage() {
           setDeptKey((k) => k + 1);
         },
         pool: () => depts,
-        final: () => (st.res ? st.res.employee.dept || "-" : undefined),
+        final: () => st.res!.employee.dept || "-",
+        ready: () => !!st.res && performance.now() - t0 >= deptSeconds * 1000 - deptSlow,
         stop,
-        minMs: 2200,
-        slowMs: 1500,
-        onStep: tick,
+        fastMs,
+        slowMs,
+        slowDur: deptSlow,
+        onStep: () => tick("dept"),
       }).then(() => {
         if (stop() || !st.res) return;
         lock();
@@ -185,10 +207,13 @@ export default function DrawPage() {
           setNameKey((k) => k + 1);
         },
         pool: () => (st.deptDoneAt ? st.sameDept : allNames),
-        final: () => (st.res && st.deptDoneAt && performance.now() - st.deptDoneAt > 1600 ? st.res.employee.name : undefined),
+        final: () => st.res!.employee.name,
+        ready: () => !!st.res && !!st.deptDoneAt && performance.now() - st.deptDoneAt >= nameSeconds * 1000 - nameSlow,
         stop,
-        minMs: 0,
-        slowMs: 2600,
+        fastMs,
+        slowMs,
+        slowDur: nameSlow,
+        onStep: () => st.deptDoneAt && tick("name"),
       }),
     ]);
     if (!alive.current) return;
@@ -205,7 +230,7 @@ export default function DrawPage() {
     fanfare();
     celebrate();
     void load();
-  }, [busy, loaded, employees, allPrizesDone, activePrize, eventId, prizeName, excludeWinners, load]);
+  }, [busy, loaded, employees, allPrizesDone, activePrize, eventId, prizeName, excludeWinners, load, settings]);
 
   const saveNote = async () => {
     if (!result) return;
@@ -314,8 +339,11 @@ export default function DrawPage() {
             ไม่สุ่มคนที่ได้รางวัลแล้ว{eventId ? "ในงานนี้" : ""}
           </label>
           <div className="ml-auto flex gap-2">
-            <button className="btn-ghost text-sm" onClick={() => setSound(!sound)}>
+            <button className="btn-ghost text-sm" onClick={() => setSound(!sound)} title="เปิด/ปิดเสียง">
               {sound ? "🔊" : "🔇"}
+            </button>
+            <button className="btn-ghost text-sm" onClick={() => setSettingsOpen(true)} disabled={busy}>
+              ⚙️ ตั้งค่า
             </button>
             <button className="btn-ghost text-sm" onClick={toggleFullscreen}>
               ⛶ เต็มจอ
@@ -468,6 +496,29 @@ export default function DrawPage() {
         </div>
       </section>
 
+      <Modal open={settingsOpen} onClose={() => setSettingsOpen(false)} title="⚙️ ตั้งค่าการสุ่ม">
+        <div className="flex flex-col gap-4">
+          <Slider label="เวลาหมุนแผนก" unit="วินาที" min={2} max={15} step={0.5} k="deptSeconds" s={settings} set={updateSettings} />
+          <Slider label="เวลาหมุนชื่อ (หลังแผนกหยุด)" unit="วินาที" min={2} max={20} step={0.5} k="nameSeconds" s={settings} set={updateSettings} />
+          <Slider label="ช่วงค่อย ๆ ช้าลงก่อนหยุด" unit="วินาที" min={1} max={10} step={0.5} k="slowSeconds" s={settings} set={updateSettings} />
+          <Slider label="ความเร็วตอนหมุน (น้อย = เร็ว)" unit="ms/รอบ" min={30} max={200} step={10} k="fastMs" s={settings} set={updateSettings} />
+          <Slider label="ความช้าก่อนหยุด (มาก = ช้า)" unit="ms/รอบ" min={200} max={1500} step={50} k="slowMs" s={settings} set={updateSettings} />
+          <Slider label="ระดับเสียง" unit="%" min={0} max={1} step={0.05} k="volume" s={settings} set={updateSettings} pct />
+          <p className="text-xs text-white/50">ค่าที่ปรับจะถูกจำไว้ในเบราว์เซอร์เครื่องนี้ (LocalStorage)</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button className="btn-ghost mr-auto" onClick={() => { setSound(true); preview(); }}>
+              🔈 ทดลองเสียง
+            </button>
+            <button className="btn-ghost" onClick={resetSettings}>
+              ค่าเริ่มต้น
+            </button>
+            <button className="btn-gold" onClick={() => setSettingsOpen(false)}>
+              เสร็จสิ้น
+            </button>
+          </div>
+        </div>
+      </Modal>
+
       {/* ผู้โชคดีล่าสุด */}
       <aside className="glass flex w-full flex-col rounded-2xl p-4 lg:w-80">
         <h2 className="mb-3 font-semibold text-gold-200">🏆 ผู้โชคดีล่าสุด{event ? `: ${event.name}` : ""}</h2>
@@ -514,5 +565,49 @@ function Reel({ label, value, spinKey, locked, size }: { label: string; value: s
       </div>
       <SlotText value={value} spinKey={spinKey} locked={locked} className={`${size} font-bold leading-tight`} />
     </div>
+  );
+}
+
+function Slider({
+  label,
+  unit,
+  min,
+  max,
+  step,
+  k,
+  s,
+  set,
+  pct,
+}: {
+  label: string;
+  unit: string;
+  min: number;
+  max: number;
+  step: number;
+  k: keyof DrawSettings;
+  s: DrawSettings;
+  set: (p: Partial<DrawSettings>) => void;
+  pct?: boolean;
+}) {
+  const v = s[k];
+  return (
+    <label className="flex flex-col gap-1 text-sm">
+      <span className="flex justify-between text-white/70">
+        {label}
+        <b className="text-gold-200">
+          {pct ? Math.round(v * 100) : v} {unit}
+          {v === DEFAULT_SETTINGS[k] && <span className="ml-1 text-xs font-normal text-white/40">(ค่าเริ่มต้น)</span>}
+        </b>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={v}
+        onChange={(e) => set({ [k]: Number(e.target.value) })}
+        className="accent-amber-400"
+      />
+    </label>
   );
 }
