@@ -11,7 +11,7 @@ export type SlotConfig = { source: string; volume: number };
 
 export const SLOTS: { key: SlotKey; label: string; hint: string; builtin: boolean }[] = [
   { key: "start", label: "เริ่มหมุน", hint: "ดังครั้งเดียวตอนกดเริ่มสุ่ม", builtin: true },
-  { key: "loop", label: "เพลงระหว่างหมุน", hint: "เล่นวนจนกว่าชื่อจะหยุด", builtin: false },
+  { key: "loop", label: "เพลงระหว่างหมุน", hint: "เล่นวนจนกว่าชื่อจะหยุด", builtin: true },
   { key: "tickDept", label: "ติ๊กวงล้อแผนก", hint: "ดังทุกครั้งที่แผนกเปลี่ยน", builtin: true },
   { key: "tickName", label: "ติ๊กวงล้อชื่อ", hint: "ดังทุกครั้งที่ชื่อเปลี่ยน (หลังแผนกหยุด)", builtin: true },
   { key: "lock", label: "วงล้อหยุด", hint: "ดังตอนแผนกหยุดและชื่อหยุด", builtin: true },
@@ -33,6 +33,7 @@ const slotGains = new Map<SlotKey, GainNode>();
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
 let out: AudioNode | null = null; // ปลายทางของเสียงสังเคราะห์ที่กำลังเล่น
 let loopNode: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+let builtinLoop: { timer: ReturnType<typeof setInterval>; gain: GainNode } | null = null;
 let loopToken = 0; // กันเพลงที่โหลดเสร็จช้ากว่าการสั่งหยุด
 
 /** ตั้งค่าเสียงแต่ละจังหวะ และ url ของเสียงที่อัปโหลด (id -> url) */
@@ -97,8 +98,9 @@ function play(key: SlotKey, builtin: () => void) {
 export function startLoop() {
   stopLoop(0);
   const c = ac();
-  const src = slots.loop?.source;
-  if (!c || !src || !urls[src]) return;
+  const src = slots.loop?.source ?? "none";
+  if (!c || src === "none") return;
+  if (src === "builtin" || !urls[src]) return startBuiltinLoop(c);
   const token = ++loopToken;
   void loadBuffer(urls[src]).then((buf) => {
     if (!buf || loopNode || token !== loopToken) return;
@@ -114,10 +116,42 @@ export function startLoop() {
   });
 }
 
+/** เพลงในตัว: กลองรัว + เบสเต้นเป็นจังหวะ 16 ส่วน (130 BPM) */
+function startBuiltinLoop(c: AudioContext) {
+  const gain = c.createGain();
+  gain.connect(slotGain("loop"));
+  const bass = [110, 110, 130.81, 146.83]; // A A C D
+  let i = 0;
+  const step = () => {
+    out = gain;
+    const n = i % 16;
+    noiseBurst(0, 0.07, n % 4 === 0 ? 0.14 : 0.07, "highpass", 2500); // กลองแสนร์รัว
+    if (n % 4 === 0) {
+      tone(55, 0, 0.18, "sine", 0.45); // กลองเบส
+      tone(bass[(i >> 4) % 4], 0, 0.22, "sawtooth", 0.06, 0.01);
+    }
+    if (n === 8) tone(bass[(i >> 4) % 4] * 2, 0, 0.15, "triangle", 0.08);
+    out = null;
+    i++;
+  };
+  step();
+  builtinLoop = { timer: setInterval(step, 60000 / 130 / 4), gain };
+}
+
 /** หยุดเพลงระหว่างหมุนแบบค่อย ๆ เบาลง */
 export function stopLoop(fadeSec = 0.8) {
   loopToken++;
-  if (!loopNode || !ctx) return;
+  if (!ctx) return;
+  if (builtinLoop) {
+    const { timer, gain } = builtinLoop;
+    builtinLoop = null;
+    clearInterval(timer);
+    const t = ctx.currentTime;
+    gain.gain.setValueAtTime(gain.gain.value, t);
+    gain.gain.linearRampToValueAtTime(0.0001, t + fadeSec);
+    setTimeout(() => gain.disconnect(), (fadeSec + 0.5) * 1000);
+  }
+  if (!loopNode) return;
   const { src, gain } = loopNode;
   loopNode = null;
   const t = ctx.currentTime;
