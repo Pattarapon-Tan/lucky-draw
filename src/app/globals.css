@@ -1,26 +1,99 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-kanit), system-ui, sans-serif;
+  --color-gold-200: #fdeaa8;
+  --color-gold-300: #fcd96a;
+  --color-gold-400: #f6c33b;
+  --color-gold-500: #e5a50a;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: radial-gradient(ellipse at top, #2a1458 0%, #12082b 45%, #07030f 100%) fixed;
+  color: #f4efff;
+  font-family: var(--font-sans);
+}
+
+/* ลูกแก้วแสงลอยด้านหลัง */
+.bg-orbs {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.bg-orbs span {
+  position: absolute;
+  width: 40vmax;
+  height: 40vmax;
+  border-radius: 9999px;
+  filter: blur(90px);
+  opacity: 0.35;
+  animation: float 22s ease-in-out infinite alternate;
+}
+.bg-orbs span:nth-child(1) { background: #7c3aed; top: -10vmax; left: -10vmax; }
+.bg-orbs span:nth-child(2) { background: #db2777; bottom: -15vmax; right: -10vmax; animation-delay: -7s; }
+.bg-orbs span:nth-child(3) { background: #f59e0b; top: 30%; left: 45%; width: 25vmax; height: 25vmax; opacity: 0.18; animation-delay: -14s; }
+@keyframes float {
+  0% { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(6vmax, 4vmax) scale(1.15); }
+}
+
+@utility glass {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(14px);
+}
+
+.text-gold {
+  background: linear-gradient(180deg, #fff6d0 0%, #fcd96a 40%, #e5a50a 75%, #fff0b3 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.shine {
+  position: relative;
+  overflow: hidden;
+}
+.shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: shine 2.8s ease-in-out infinite;
+}
+@keyframes shine {
+  60%, 100% { transform: translateX(100%); }
+}
+
+/* แสงหมุนด้านหลังการ์ดผู้โชคดี */
+.rays {
+  background: repeating-conic-gradient(from 0deg, rgba(252, 217, 106, 0.18) 0deg 8deg, transparent 8deg 22deg);
+  mask-image: radial-gradient(circle, black 20%, transparent 65%);
+  animation: spin 30s linear infinite;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 font-medium transition active:scale-95 disabled:opacity-40 disabled:pointer-events-none;
+}
+@utility btn-gold {
+  @apply btn text-[#2a1458] bg-gradient-to-b from-gold-200 via-gold-400 to-gold-500 shadow-[0_0_30px_rgba(246,195,59,0.35)] hover:brightness-110;
+}
+@utility btn-ghost {
+  @apply btn glass hover:bg-white/15;
+}
+@utility btn-danger {
+  @apply btn bg-rose-600/80 hover:bg-rose-500;
+}
+@utility input {
+  @apply w-full rounded-xl glass px-3 py-2 outline-none focus:ring-2 focus:ring-gold-400/70 placeholder:text-white/40;
 }
