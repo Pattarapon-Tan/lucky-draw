@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const links = [
   { href: "/", label: "🎁 ห้องสุ่มรางวัล" },
   { href: "/employees", label: "👥 รายชื่อพนักงาน" },
+  { href: "/prizes", label: "🎀 งาน & ของรางวัล" },
   { href: "/winners", label: "🏆 ผู้โชคดี" },
 ];
 

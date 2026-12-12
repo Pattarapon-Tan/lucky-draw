@@ -1,19 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
-import type { Winner } from "@/lib/types";
+import { eventLabel } from "@/lib/date";
+import type { DrawEvent, Winner } from "@/lib/types";
+
+const NO_EVENT = "__none__";
 
 export default function WinnersPage() {
   const [list, setList] = useState<Winner[]>([]);
+  const [events, setEvents] = useState<DrawEvent[]>([]);
+  const [filter, setFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const load = useCallback(
     () =>
-      api<Winner[]>("/api/winners")
-        .then((d) => {
-          setList(d);
+      Promise.all([api<Winner[]>("/api/winners"), api<DrawEvent[]>("/api/events")])
+        .then(([w, e]) => {
+          setList(w);
+          setEvents(e);
           setError("");
         })
         .catch((e: Error) => setError(e.message))
@@ -24,9 +30,14 @@ export default function WinnersPage() {
     void load();
   }, [load]);
 
-  const setStatus = async (w: Winner, status: Winner["status"]) => {
+  const shown = useMemo(
+    () => (filter === "" ? list : list.filter((w) => (filter === NO_EVENT ? !w.event_id : w.event_id === filter))),
+    [list, filter],
+  );
+
+  const patch = async (w: Winner, body: { status?: Winner["status"]; note?: string }) => {
     try {
-      await api(`/api/winners/${w.id}`, { method: "PATCH", json: { status } });
+      await api(`/api/winners/${w.id}`, { method: "PATCH", json: body });
       await load();
     } catch (e) {
       alert((e as Error).message);
@@ -43,10 +54,12 @@ export default function WinnersPage() {
     }
   };
 
-  const clearAll = async () => {
-    if (!confirm("ล้างผลการสุ่มทั้งหมด ใช่ไหม?")) return;
+  const clearShown = async () => {
+    const ev = events.find((e) => e.id === filter);
+    if (filter === NO_EVENT) return alert("เลือก “ทุกงาน” หรือเลือกงานที่ต้องการล้างผล");
+    if (!confirm(ev ? `ล้างผลการสุ่มของงาน "${ev.name}" ทั้งหมด?` : "ล้างผลการสุ่มทั้งหมดทุกงาน?")) return;
     try {
-      await api("/api/winners", { method: "DELETE" });
+      await api(ev ? `/api/winners?event=${ev.id}` : "/api/winners", { method: "DELETE" });
       await load();
     } catch (e) {
       alert((e as Error).message);
@@ -55,35 +68,54 @@ export default function WinnersPage() {
 
   const exportCsv = () => {
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const rows = [...list].reverse().map((w, i) =>
-      [i + 1, w.prize, w.employee?.dept, w.employee?.code, w.employee?.name, w.employee?.name_en,
-        w.status === "won" ? "ได้รับรางวัล" : "สละสิทธิ์", new Date(w.created_at).toLocaleString("th-TH")]
+    const rows = [...shown].reverse().map((w, i) =>
+      [
+        i + 1,
+        eventLabel(w.event),
+        w.prize,
+        w.employee?.dept,
+        w.employee?.code,
+        w.employee?.name,
+        w.employee?.name_en,
+        w.status === "won" ? "ได้รับรางวัล" : "สละสิทธิ์",
+        w.note,
+        new Date(w.created_at).toLocaleString("th-TH"),
+      ]
         .map(esc)
         .join(","),
     );
-    const csv = ["ลำดับ,ของรางวัล,แผนก,รหัสพนักงาน,ชื่อพนักงาน,Employee name,สถานะ,เวลา", ...rows].join("\r\n");
+    const csv = ["ลำดับ,งาน,ของรางวัล,แผนก,รหัสพนักงาน,ชื่อพนักงาน,Employee name,สถานะ,หมายเหตุ,เวลา", ...rows].join("\r\n");
     const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: "lucky-draw-winners.csv" });
     a.click();
     URL.revokeObjectURL(url);
   };
 
-  const won = list.filter((w) => w.status === "won").length;
+  const won = shown.filter((w) => w.status === "won").length;
 
   return (
-    <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pb-8">
+    <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pb-8">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-2xl font-bold">
           ผู้โชคดี{" "}
           <span className="text-base font-normal text-white/50">
-            (ได้รับรางวัล {won} · สละสิทธิ์ {list.length - won})
+            (ได้รับรางวัล {won} · สละสิทธิ์ {shown.length - won})
           </span>
         </h1>
-        <button className="btn-ghost" onClick={exportCsv} disabled={!list.length}>
+        <select className="input w-auto [&>option]:bg-[#1b0f3a]" value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <option value="">ทุกงาน</option>
+          {events.map((e) => (
+            <option key={e.id} value={e.id}>
+              {eventLabel(e)}
+            </option>
+          ))}
+          <option value={NO_EVENT}>ไม่ระบุงาน</option>
+        </select>
+        <button className="btn-ghost" onClick={exportCsv} disabled={!shown.length}>
           📤 Export CSV
         </button>
-        <button className="btn-danger" onClick={clearAll} disabled={!list.length}>
-          ล้างผลทั้งหมด
+        <button className="btn-danger" onClick={clearShown} disabled={!shown.length}>
+          ล้างผล
         </button>
       </div>
       {error && <div className="rounded-xl bg-rose-600/80 px-4 py-3">{error}</div>}
@@ -91,38 +123,51 @@ export default function WinnersPage() {
         <table className="w-full text-left text-sm">
           <thead className="bg-white/5 text-white/60">
             <tr>
-              <th className="px-4 py-3">#</th>
-              <th className="px-4 py-3">ของรางวัล</th>
-              <th className="px-4 py-3">แผนก</th>
-              <th className="px-4 py-3">รหัส</th>
-              <th className="px-4 py-3">ชื่อพนักงาน</th>
-              <th className="px-4 py-3">เวลา</th>
-              <th className="px-4 py-3 text-right">จัดการ</th>
+              <th className="px-3 py-3">#</th>
+              <th className="px-3 py-3">งาน</th>
+              <th className="px-3 py-3">ของรางวัล</th>
+              <th className="px-3 py-3">แผนก</th>
+              <th className="px-3 py-3">รหัส</th>
+              <th className="px-3 py-3">ชื่อพนักงาน</th>
+              <th className="min-w-[200px] px-3 py-3">หมายเหตุ</th>
+              <th className="px-3 py-3">เวลา</th>
+              <th className="px-3 py-3 text-right">จัดการ</th>
             </tr>
           </thead>
           <tbody>
-            {!loading && list.length === 0 && (
+            {!loading && shown.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-10 text-center text-white/50">
+                <td colSpan={9} className="px-4 py-10 text-center text-white/50">
                   ยังไม่มีผู้โชคดี
                 </td>
               </tr>
             )}
-            {list.map((w, i) => (
+            {shown.map((w, i) => (
               <tr key={w.id} className={`border-t border-white/5 ${w.status === "forfeited" ? "opacity-50" : ""}`}>
-                <td className="px-4 py-2 text-white/60">{list.length - i}</td>
-                <td className="px-4 py-2">{w.prize ?? "-"}</td>
-                <td className="px-4 py-2">{w.employee?.dept}</td>
-                <td className="px-4 py-2 font-mono">{w.employee?.code}</td>
-                <td className="px-4 py-2">
+                <td className="px-3 py-2 text-white/60">{shown.length - i}</td>
+                <td className="px-3 py-2 text-white/70">{w.event?.name ?? "-"}</td>
+                <td className="px-3 py-2">{w.prize ?? "-"}</td>
+                <td className="px-3 py-2">{w.employee?.dept}</td>
+                <td className="px-3 py-2 font-mono">{w.employee?.code}</td>
+                <td className="px-3 py-2">
                   {w.employee?.name}
                   {w.status === "forfeited" && <span className="ml-2 rounded bg-white/10 px-2 text-xs">สละสิทธิ์</span>}
                 </td>
-                <td className="px-4 py-2 text-white/60">{new Date(w.created_at).toLocaleString("th-TH")}</td>
-                <td className="whitespace-nowrap px-4 py-2 text-right">
+                <td className="px-3 py-2">
+                  <input
+                    key={`${w.id}-${w.note ?? ""}`}
+                    className="w-full rounded-lg bg-transparent px-2 py-1 outline-none placeholder:text-white/30 hover:bg-white/5 focus:bg-white/10"
+                    placeholder="พิมพ์หมายเหตุ..."
+                    defaultValue={w.note ?? ""}
+                    onBlur={(e) => e.target.value.trim() !== (w.note ?? "") && void patch(w, { note: e.target.value })}
+                    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                  />
+                </td>
+                <td className="whitespace-nowrap px-3 py-2 text-white/60">{new Date(w.created_at).toLocaleString("th-TH")}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right">
                   <button
                     className="btn-ghost px-3 py-1 text-xs"
-                    onClick={() => setStatus(w, w.status === "won" ? "forfeited" : "won")}
+                    onClick={() => void patch(w, { status: w.status === "won" ? "forfeited" : "won" })}
                   >
                     {w.status === "won" ? "สละสิทธิ์" : "คืนสิทธิ์รางวัล"}
                   </button>{" "}

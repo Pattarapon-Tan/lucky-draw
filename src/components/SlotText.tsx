@@ -16,7 +16,7 @@ export default function SlotText({
 }) {
   return (
     <motion.div
-      className={`relative overflow-hidden py-2 ${className}`}
+      className={`relative w-full overflow-hidden py-2 ${className}`}
       animate={locked ? { scale: [1, 1.18, 1] } : { scale: 1 }}
       transition={{ duration: 0.5, ease: "easeOut" }}
     >
@@ -27,9 +27,17 @@ export default function SlotText({
           animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
           exit={{ y: "90%", opacity: 0, filter: "blur(6px)" }}
           transition={{ duration: locked ? 0.35 : 0.06 }}
-          className={`truncate ${locked ? "text-gold drop-shadow-[0_0_25px_rgba(252,217,106,0.6)]" : "text-white/90"}`}
+          className={locked ? "text-gold drop-shadow-[0_0_25px_rgba(252,217,106,0.6)]" : "truncate text-white/90"}
         >
-          {value || " "}
+          {!value
+            ? "\u00a0"
+            : locked
+              ? value.split(" ").map((w, i) => (
+                  <span key={i} className="inline-block whitespace-nowrap px-[0.12em]">
+                    {w}
+                  </span>
+                ))
+              : value}
         </motion.div>
       </AnimatePresence>
     </motion.div>

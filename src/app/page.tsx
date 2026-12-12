@@ -5,29 +5,75 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import SlotText from "@/components/SlotText";
 import { api } from "@/lib/api";
 import { burst, celebrate } from "@/lib/confetti";
+import { eventLabel } from "@/lib/date";
 import { fanfare, lock, setSoundEnabled, tick } from "@/lib/sound";
-import type { Employee, Winner } from "@/lib/types";
-import { useStoredBool } from "@/lib/useStoredBool";
+import type { DrawEvent, Employee, Prize, Winner } from "@/lib/types";
+import { useStoredBool, useStoredString } from "@/lib/useStored";
 
-type Phase = "idle" | "loading" | "dept" | "deptLocked" | "name" | "nameLocked" | "full";
-type DrawResult = Omit<Winner, "employee"> & { employee: Employee; remaining: number };
+type Phase = "idle" | "spin" | "nameLocked" | "full";
+type DrawResult = Omit<Winner, "employee" | "event"> & { employee: Employee; remaining: number };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const pick = (pool: string[], prev: string) => {
+  let next = pool[Math.floor(Math.random() * pool.length)];
+  if (pool.length > 1) while (next === prev) next = pool[Math.floor(Math.random() * pool.length)];
+  return next;
+};
+const CUSTOM = "__custom__";
+
+/** หมุนเร็วจนกว่าจะรู้ผลและครบเวลาขั้นต่ำ แล้วค่อย ๆ ช้าลงจนหยุดที่ค่าจริง */
+async function reel(opts: {
+  show: (v: string) => void;
+  pool: () => string[];
+  final: () => string | undefined;
+  stop: () => boolean;
+  minMs: number;
+  slowMs: number;
+  onStep?: () => void;
+}) {
+  const start = performance.now();
+  let prev = "";
+  const step = () => {
+    prev = pick(opts.pool(), prev);
+    opts.show(prev);
+    opts.onStep?.();
+  };
+  while (!opts.stop() && (performance.now() - start < opts.minMs || opts.final() === undefined)) {
+    step();
+    await sleep(55);
+  }
+  const s2 = performance.now();
+  while (!opts.stop()) {
+    const t = (performance.now() - s2) / opts.slowMs;
+    if (t >= 1) break;
+    step();
+    await sleep(55 + 380 * t * t * t);
+  }
+  if (!opts.stop()) opts.show(opts.final()!);
+}
 
 export default function DrawPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [winners, setWinners] = useState<Winner[]>([]);
+  const [events, setEvents] = useState<DrawEvent[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
-  const [prize, setPrize] = useState("");
+
+  const [eventId, setEventId] = useStoredString("ld_event", "");
+  const [prizeSel, setPrizeSel] = useState(""); // prize id หรือ CUSTOM
+  const [customPrize, setCustomPrize] = useState("");
   const [excludeWinners, setExcludeWinners] = useStoredBool("ld_exclude", true);
   const [sound, setSound] = useStoredBool("ld_sound", true);
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [deptText, setDeptText] = useState("");
   const [nameText, setNameText] = useState("");
-  const [spinKey, setSpinKey] = useState(0);
+  const [deptKey, setDeptKey] = useState(0);
+  const [nameKey, setNameKey] = useState(0);
+  const [deptLocked, setDeptLocked] = useState(false);
   const [result, setResult] = useState<DrawResult | null>(null);
+  const [note, setNote] = useState("");
+  const [noteSaved, setNoteSaved] = useState(false);
 
   const alive = useRef(true);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -42,10 +88,11 @@ export default function DrawPage() {
 
   const load = useCallback(
     () =>
-      Promise.all([api<Employee[]>("/api/employees"), api<Winner[]>("/api/winners")])
-        .then(([e, w]) => {
+      Promise.all([api<Employee[]>("/api/employees"), api<Winner[]>("/api/winners"), api<DrawEvent[]>("/api/events")])
+        .then(([e, w, ev]) => {
           setEmployees(e);
           setWinners(w);
+          setEvents(ev);
         })
         .catch((err: Error) => setError(err.message))
         .finally(() => setLoaded(true)),
@@ -55,87 +102,137 @@ export default function DrawPage() {
     void load();
   }, [load]);
 
+  const event = events.find((e) => e.id === eventId) ?? null;
+  const prizes = useMemo(() => event?.prizes ?? [], [event]);
+  const wonCount = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const w of winners) if (w.prize_id && w.status === "won") m.set(w.prize_id, (m.get(w.prize_id) ?? 0) + 1);
+    return m;
+  }, [winners]);
+  const left = useCallback((p: Prize) => p.quantity - (wonCount.get(p.id) ?? 0), [wonCount]);
+
+  // ของรางวัลที่จะสุ่มรอบถัดไป: ที่เลือกไว้ (ถ้ายังเหลือ) ไม่งั้นชิ้นถัดไปที่ยังเหลือตามลำดับ
+  const activePrize: Prize | null = useMemo(() => {
+    if (prizeSel === CUSTOM) return null;
+    const chosen = prizes.find((p) => p.id === prizeSel);
+    if (chosen && left(chosen) > 0) return chosen;
+    const start = chosen ? prizes.indexOf(chosen) : 0;
+    return [...prizes.slice(start), ...prizes.slice(0, start)].find((p) => left(p) > 0) ?? null;
+  }, [prizes, prizeSel, left]);
+  const allPrizesDone = prizeSel !== CUSTOM && prizes.length > 0 && !activePrize;
+  const prizeName = activePrize?.name ?? (prizeSel === CUSTOM || prizes.length === 0 ? customPrize.trim() : "");
+
+  const eventWinners = useMemo(
+    () => (eventId ? winners.filter((w) => w.event_id === eventId) : winners),
+    [winners, eventId],
+  );
   const remaining = useMemo(() => {
     if (!excludeWinners) return employees.length;
-    const won = new Set(winners.map((w) => w.employee?.id));
+    const won = new Set(eventWinners.map((w) => w.employee?.id));
     return employees.filter((e) => !won.has(e.id)).length;
-  }, [employees, winners, excludeWinners]);
-  const prizeOptions = useMemo(() => [...new Set(winners.map((w) => w.prize).filter(Boolean))] as string[], [winners]);
+  }, [employees, eventWinners, excludeWinners]);
 
-  /** หมุนสุ่มค่าในรายการ ช้าลงเรื่อย ๆ แล้วหยุดที่ค่าจริง */
-  const spin = useCallback(async (set: (v: string) => void, pool: string[], final: string, duration: number) => {
-    const start = performance.now();
-    let prev = "";
-    for (;;) {
-      const t = (performance.now() - start) / duration;
-      if (t >= 1 || !alive.current) break;
-      let next = pool[Math.floor(Math.random() * pool.length)];
-      if (pool.length > 1) while (next === prev) next = pool[Math.floor(Math.random() * pool.length)];
-      prev = next;
-      set(next);
-      setSpinKey((k) => k + 1);
-      tick();
-      await sleep(45 + 380 * t * t * t);
-    }
-    set(final);
-    setSpinKey((k) => k + 1);
-  }, []);
-
-  const busy = phase !== "idle" && phase !== "full";
+  const busy = phase === "spin" || phase === "nameLocked";
 
   const draw = useCallback(async () => {
-    if (busy) return;
+    if (busy || !loaded || employees.length === 0 || allPrizesDone) return;
+    if (activePrize) setPrizeSel(activePrize.id);
     setError("");
     setResult(null);
-    setPhase("loading");
-    let res: DrawResult;
-    try {
-      res = await api<DrawResult>("/api/draw", { method: "POST", json: { prize, excludeWinners } });
-    } catch (err) {
-      setError((err as Error).message);
+    setNote("");
+    setNoteSaved(false);
+    setDeptLocked(false);
+    setPhase("spin");
+
+    // ยิง API ไปพร้อมกับเริ่มหมุนทันที
+    const st: { res?: DrawResult; failed?: Error; deptDoneAt: number; sameDept: string[] } = { deptDoneAt: 0, sameDept: [] };
+    void api<DrawResult>("/api/draw", {
+      method: "POST",
+      json: { eventId: eventId || null, prizeId: activePrize?.id ?? null, prize: prizeName, excludeWinners },
+    })
+      .then((r) => (st.res = r))
+      .catch((e: Error) => (st.failed = e));
+
+    const depts = [...new Set(employees.map((e) => e.dept).filter(Boolean))];
+    const allNames = employees.map((e) => e.name);
+
+    const stop = () => !alive.current || !!st.failed;
+    await Promise.all([
+      reel({
+        show: (v) => {
+          setDeptText(v);
+          setDeptKey((k) => k + 1);
+        },
+        pool: () => depts,
+        final: () => (st.res ? st.res.employee.dept || "-" : undefined),
+        stop,
+        minMs: 2200,
+        slowMs: 1500,
+        onStep: tick,
+      }).then(() => {
+        if (stop() || !st.res) return;
+        lock();
+        burst();
+        setDeptLocked(true);
+        const dept = st.res.employee.dept;
+        const same = employees.filter((e) => e.dept === dept).map((e) => e.name);
+        st.sameDept = same.length >= 3 ? same : allNames;
+        st.deptDoneAt = performance.now();
+      }),
+      reel({
+        show: (v) => {
+          setNameText(v);
+          setNameKey((k) => k + 1);
+        },
+        pool: () => (st.deptDoneAt ? st.sameDept : allNames),
+        final: () => (st.res && st.deptDoneAt && performance.now() - st.deptDoneAt > 1600 ? st.res.employee.name : undefined),
+        stop,
+        minMs: 0,
+        slowMs: 2600,
+      }),
+    ]);
+    if (!alive.current) return;
+    if (st.failed || !st.res) {
+      setError(st.failed?.message ?? "สุ่มไม่สำเร็จ");
       setPhase("idle");
       return;
     }
-    const emp = res.employee;
-
-    // ขั้นที่ 1: หมุนแผนก
-    const depts = [...new Set(employees.map((e) => e.dept).filter(Boolean))];
-    setNameText("");
-    setPhase("dept");
-    await spin(setDeptText, depts.length ? depts : ["-"], emp.dept || "-", 3200);
-    if (!alive.current) return;
-    lock();
-    burst();
-    setPhase("deptLocked");
-    await sleep(1500);
-
-    // ขั้นที่ 2: หมุนชื่อ (ใช้ชื่อในแผนกเดียวกันเพื่อเพิ่มความลุ้น)
-    const same = employees.filter((e) => e.dept === emp.dept).map((e) => e.name);
-    const pool = same.length >= 4 ? same : employees.map((e) => e.name);
-    setPhase("name");
-    await spin(setNameText, pool, emp.name, 4200);
-    if (!alive.current) return;
     lock();
     setPhase("nameLocked");
-    await sleep(1300);
-
-    // ขั้นที่ 3: ประกาศผลเต็ม
-    setResult(res);
+    await sleep(1200);
+    setResult(st.res);
     setPhase("full");
     fanfare();
     celebrate();
     void load();
-  }, [busy, prize, excludeWinners, employees, spin, load]);
+  }, [busy, loaded, employees, allPrizesDone, activePrize, eventId, prizeName, excludeWinners, load]);
 
-  const forfeitAndRedraw = async () => {
+  const saveNote = async () => {
     if (!result) return;
     try {
-      await api(`/api/winners/${result.id}`, { method: "PATCH", json: { status: "forfeited" } });
-      await draw();
+      await api(`/api/winners/${result.id}`, { method: "PATCH", json: { note } });
+      setNoteSaved(true);
+      void load();
     } catch (err) {
       setError((err as Error).message);
     }
   };
+
+  const forfeitAndRedraw = async () => {
+    if (!result) return;
+    try {
+      await api(`/api/winners/${result.id}`, { method: "PATCH", json: { status: "forfeited", note: note || undefined } });
+      await load();
+      setPhase("idle");
+      setTimeout(() => void drawRef.current(), 50);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+  const drawRef = useRef(draw);
+  useEffect(() => {
+    drawRef.current = draw;
+  }, [draw]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -155,29 +252,57 @@ export default function DrawPage() {
     else void stageRef.current?.requestFullscreen();
   };
 
-  const showSlots = phase === "dept" || phase === "deptLocked" || phase === "name" || phase === "nameLocked";
+  const canDraw = loaded && employees.length > 0 && remaining > 0 && !allPrizesDone;
+  const shownPrize = phase === "full" ? result?.prize : prizeName;
 
   return (
     <div className="relative z-10 flex flex-1 flex-col gap-4 px-4 pb-6 lg:flex-row">
       <section className="flex flex-1 flex-col gap-4">
         {/* แถบตั้งค่า */}
         <div className="glass flex flex-wrap items-center gap-3 rounded-2xl p-3">
-          <label className="flex min-w-[240px] flex-1 items-center gap-2">
-            <span className="whitespace-nowrap text-white/70">🎁 ของรางวัล</span>
+          <select
+            className="input w-auto max-w-xs [&>option]:bg-[#1b0f3a]"
+            value={eventId}
+            onChange={(e) => {
+              setEventId(e.target.value);
+              setPrizeSel("");
+            }}
+            disabled={busy}
+            aria-label="งาน"
+          >
+            <option value="">📅 ไม่ระบุงาน</option>
+            {events.map((e) => (
+              <option key={e.id} value={e.id}>
+                📅 {eventLabel(e)}
+              </option>
+            ))}
+          </select>
+          {prizes.length > 0 && (
+            <select
+              className="input w-auto max-w-sm [&>option]:bg-[#1b0f3a]"
+              value={prizeSel === CUSTOM ? CUSTOM : (activePrize?.id ?? "")}
+              onChange={(e) => setPrizeSel(e.target.value)}
+              disabled={busy}
+              aria-label="ของรางวัล"
+            >
+              {allPrizesDone && <option value="">🎉 แจกครบทุกรางวัลแล้ว</option>}
+              {prizes.map((p) => (
+                <option key={p.id} value={p.id} disabled={left(p) <= 0}>
+                  🎁 {p.name} (เหลือ {Math.max(0, left(p))}/{p.quantity})
+                </option>
+              ))}
+              <option value={CUSTOM}>✏️ พิมพ์ชื่อของรางวัลเอง</option>
+            </select>
+          )}
+          {(prizes.length === 0 || prizeSel === CUSTOM) && (
             <input
-              className="input"
-              placeholder="เช่น ทองคำ 1 สลึง, iPhone"
-              value={prize}
-              onChange={(e) => setPrize(e.target.value)}
-              list="prize-options"
+              className="input max-w-xs"
+              placeholder="🎁 ของรางวัล (ไม่บังคับ)"
+              value={customPrize}
+              onChange={(e) => setCustomPrize(e.target.value)}
               disabled={busy}
             />
-            <datalist id="prize-options">
-              {prizeOptions.map((p) => (
-                <option key={p} value={p} />
-              ))}
-            </datalist>
-          </label>
+          )}
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -186,23 +311,28 @@ export default function DrawPage() {
               onChange={(e) => setExcludeWinners(e.target.checked)}
               disabled={busy}
             />
-            ไม่สุ่มคนที่ได้รางวัลแล้ว
+            ไม่สุ่มคนที่ได้รางวัลแล้ว{eventId ? "ในงานนี้" : ""}
           </label>
-          <button className="btn-ghost text-sm" onClick={() => setSound(!sound)}>
-            {sound ? "🔊 เสียงเปิด" : "🔇 เสียงปิด"}
-          </button>
-          <button className="btn-ghost text-sm" onClick={toggleFullscreen}>
-            ⛶ เต็มจอ
-          </button>
+          <div className="ml-auto flex gap-2">
+            <button className="btn-ghost text-sm" onClick={() => setSound(!sound)}>
+              {sound ? "🔊" : "🔇"}
+            </button>
+            <button className="btn-ghost text-sm" onClick={toggleFullscreen}>
+              ⛶ เต็มจอ
+            </button>
+          </div>
         </div>
 
         {/* เวที */}
         <div
           ref={stageRef}
-          className="glass relative flex min-h-[520px] flex-1 flex-col items-center justify-center overflow-hidden rounded-3xl p-6 text-center [&:fullscreen]:rounded-none [&:fullscreen]:bg-[#12082b]"
+          className="glass relative flex min-h-[560px] flex-1 flex-col items-center justify-center overflow-hidden rounded-3xl p-6 text-center [&:fullscreen]:rounded-none [&:fullscreen]:bg-[#12082b]"
         >
+          {event && phase !== "full" && (
+            <div className="absolute left-0 right-0 top-4 text-lg text-white/50 md:text-xl">{eventLabel(event)}</div>
+          )}
           <AnimatePresence mode="wait">
-            {(phase === "idle" || phase === "loading") && (
+            {phase === "idle" && (
               <motion.div
                 key="idle"
                 className="flex flex-col items-center gap-6"
@@ -212,86 +342,64 @@ export default function DrawPage() {
               >
                 <motion.div
                   className="text-[120px] leading-none drop-shadow-[0_0_40px_rgba(252,217,106,0.5)]"
-                  animate={phase === "loading" ? { rotate: [0, -15, 15, -15, 15, 0] } : { y: [0, -14, 0] }}
-                  transition={{ duration: phase === "loading" ? 0.6 : 2.4, repeat: Infinity }}
+                  animate={{ y: [0, -14, 0] }}
+                  transition={{ duration: 2.4, repeat: Infinity }}
                 >
                   🎁
                 </motion.div>
-                <h1 className="text-4xl font-bold text-gold md:text-6xl">{prize || "Lucky Draw"}</h1>
-                <p className="text-white/70">
+                <h1 className="text-5xl font-bold text-gold md:text-7xl">{prizeName || "Lucky Draw"}</h1>
+                {activePrize && (
+                  <p className="text-xl text-white/70">
+                    รางวัลนี้เหลือ {left(activePrize)} จาก {activePrize.quantity} รางวัล
+                  </p>
+                )}
+                <p className="text-white/60">
                   {!loaded
                     ? "กำลังโหลดรายชื่อ..."
-                    : `ผู้มีสิทธิ์ลุ้นรางวัล ${remaining.toLocaleString()} คน จากทั้งหมด ${employees.length.toLocaleString()} คน`}
+                    : allPrizesDone
+                      ? "🎉 แจกของรางวัลในงานนี้ครบแล้ว"
+                      : `ผู้มีสิทธิ์ลุ้นรางวัล ${remaining.toLocaleString()} คน จากทั้งหมด ${employees.length.toLocaleString()} คน`}
                 </p>
-                <button
-                  className="btn-gold shine px-12 py-4 text-2xl"
-                  onClick={() => void draw()}
-                  disabled={!loaded || phase === "loading" || remaining === 0}
-                >
-                  {phase === "loading" ? "กำลังสุ่ม..." : "🎲 เริ่มสุ่ม"}
+                <button className="btn-gold shine px-14 py-5 text-3xl" onClick={() => void draw()} disabled={!canDraw}>
+                  🎲 เริ่มสุ่ม
                 </button>
                 <p className="text-xs text-white/40">กด Spacebar เพื่อเริ่มสุ่มได้</p>
               </motion.div>
             )}
 
-            {showSlots && (
+            {(phase === "spin" || phase === "nameLocked") && (
               <motion.div
-                key="slots"
-                className="flex w-full max-w-4xl flex-col items-center gap-8"
+                key="reels"
+                className="flex w-full max-w-[1600px] flex-col items-center gap-8"
                 initial={{ opacity: 0, y: 30 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.8 }}
+                exit={{ opacity: 0, scale: 0.85 }}
               >
-                {prize && <div className="text-xl text-white/60">ลุ้นรางวัล: {prize}</div>}
-                <div className="w-full">
-                  <div className="mb-1 text-lg text-white/50">แผนก</div>
-                  <SlotText
-                    value={deptText}
-                    spinKey={phase === "dept" ? spinKey : -1}
-                    locked={phase !== "dept"}
-                    className="text-5xl font-bold md:text-7xl"
+                {shownPrize && <div className="text-2xl text-white/70 md:text-3xl">🎁 ลุ้นรางวัล: {shownPrize}</div>}
+                <div className="grid w-full grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                  <Reel label="แผนก" value={deptText} spinKey={deptLocked ? -1 : deptKey} locked={deptLocked} size="text-[clamp(3rem,5.5vw,8rem)]" />
+                  <Reel
+                    label="ชื่อพนักงาน"
+                    value={nameText}
+                    spinKey={phase === "nameLocked" ? -1 : nameKey}
+                    locked={phase === "nameLocked"}
+                    size="text-[clamp(2.5rem,4.4vw,6.5rem)]"
                   />
                 </div>
-                <AnimatePresence>
-                  {(phase === "name" || phase === "nameLocked") && (
-                    <motion.div
-                      className="w-full"
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                    >
-                      <div className="mb-1 text-lg text-white/50">ผู้โชคดีคือ...</div>
-                      <SlotText
-                        value={nameText}
-                        spinKey={phase === "name" ? spinKey : -2}
-                        locked={phase === "nameLocked"}
-                        className="text-5xl font-bold md:text-7xl"
-                      />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-                {phase === "deptLocked" && (
-                  <motion.div
-                    className="text-2xl text-white/70"
-                    animate={{ opacity: [0.3, 1, 0.3] }}
-                    transition={{ duration: 1, repeat: Infinity }}
-                  >
-                    ใครกันนะ...
-                  </motion.div>
-                )}
               </motion.div>
             )}
 
             {phase === "full" && result && (
               <motion.div
                 key="full"
-                className="relative flex w-full max-w-4xl flex-col items-center gap-5"
+                className="relative flex w-full max-w-5xl flex-col items-center gap-5"
                 initial={{ opacity: 0, scale: 0.6 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ type: "spring", stiffness: 160, damping: 14 }}
               >
                 <div className="rays pointer-events-none absolute left-1/2 top-1/2 -z-10 size-[140vmin] -translate-x-1/2 -translate-y-1/2" />
                 <motion.div
-                  className="text-2xl text-white/80 md:text-3xl"
+                  className="text-3xl text-white/80 md:text-4xl"
                   initial={{ y: -20, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.2 }}
@@ -299,19 +407,17 @@ export default function DrawPage() {
                   🎉 ขอแสดงความยินดี 🎉
                 </motion.div>
                 {result.prize && (
-                  <div className="shine rounded-full bg-gradient-to-r from-rose-500 to-fuchsia-600 px-8 py-2 text-xl font-semibold shadow-lg md:text-2xl">
+                  <div className="shine rounded-full bg-gradient-to-r from-rose-500 to-fuchsia-600 px-10 py-3 text-2xl font-semibold shadow-lg md:text-3xl">
                     🏆 {result.prize}
                   </div>
                 )}
                 <div className="glass w-full rounded-3xl border-gold-400/40 px-6 py-8 shadow-[0_0_80px_rgba(246,195,59,0.25)]">
-                  <div className="flex flex-wrap items-center justify-center gap-3 text-xl md:text-2xl">
-                    <span className="rounded-full bg-white/10 px-4 py-1">แผนก {result.employee.dept || "-"}</span>
-                    <span className="rounded-full bg-white/10 px-4 py-1 font-mono tracking-wider">
-                      {result.employee.code || "-"}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-center gap-3 text-2xl md:text-3xl">
+                    <span className="rounded-full bg-white/10 px-5 py-1">แผนก {result.employee.dept || "-"}</span>
+                    <span className="rounded-full bg-white/10 px-5 py-1 font-mono tracking-wider">{result.employee.code || "-"}</span>
                   </div>
                   <motion.div
-                    className="mt-5 text-[clamp(2.5rem,6.5vw,6rem)] font-extrabold leading-tight text-gold drop-shadow-[0_0_30px_rgba(252,217,106,0.5)]"
+                    className="mt-5 text-[clamp(3rem,7vw,7rem)] font-extrabold leading-tight text-gold drop-shadow-[0_0_30px_rgba(252,217,106,0.5)]"
                     initial={{ scale: 0.5, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
                     transition={{ delay: 0.35, type: "spring", stiffness: 200, damping: 12 }}
@@ -325,10 +431,25 @@ export default function DrawPage() {
                   {result.employee.name_en && (
                     <div className="mt-3 text-xl text-white/60 md:text-2xl">{result.employee.name_en}</div>
                   )}
+                  <div className="mx-auto mt-6 flex max-w-xl items-center gap-2">
+                    <input
+                      className="input text-center"
+                      placeholder="📝 หมายเหตุ (ถ้ามี) เช่น รับแทนโดย..."
+                      value={note}
+                      onChange={(e) => {
+                        setNote(e.target.value);
+                        setNoteSaved(false);
+                      }}
+                      onKeyDown={(e) => e.key === "Enter" && void saveNote()}
+                    />
+                    <button className="btn-ghost whitespace-nowrap" onClick={() => void saveNote()} disabled={!note.trim() && !noteSaved}>
+                      {noteSaved ? "✓ บันทึกแล้ว" : "บันทึก"}
+                    </button>
+                  </div>
                 </div>
                 <div className="flex flex-wrap justify-center gap-3">
-                  <button className="btn-gold px-8 py-3 text-lg" onClick={() => void draw()} disabled={remaining === 0}>
-                    🎲 สุ่มต่อ
+                  <button className="btn-gold px-8 py-3 text-lg" onClick={() => void draw()} disabled={!canDraw}>
+                    🎲 สุ่มต่อ{activePrize && activePrize.id !== result.prize_id ? `: ${activePrize.name}` : ""}
                   </button>
                   <button className="btn-ghost px-6 py-3" onClick={() => void forfeitAndRedraw()}>
                     ไม่อยู่/สละสิทธิ์ → สุ่มใหม่
@@ -342,37 +463,56 @@ export default function DrawPage() {
           </AnimatePresence>
 
           {error && (
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-xl bg-rose-600/90 px-4 py-2 text-sm">
-              {error}
-            </div>
+            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-xl bg-rose-600/90 px-4 py-2 text-sm">{error}</div>
           )}
         </div>
       </section>
 
       {/* ผู้โชคดีล่าสุด */}
       <aside className="glass flex w-full flex-col rounded-2xl p-4 lg:w-80">
-        <h2 className="mb-3 font-semibold text-gold-200">🏆 ผู้โชคดีล่าสุด</h2>
-        {winners.length === 0 && <p className="text-sm text-white/50">ยังไม่มีผู้โชคดี</p>}
-        <ol className="flex flex-col gap-2 overflow-auto lg:max-h-[70vh]">
+        <h2 className="mb-3 font-semibold text-gold-200">🏆 ผู้โชคดีล่าสุด{event ? `: ${event.name}` : ""}</h2>
+        {eventWinners.length === 0 && <p className="text-sm text-white/50">ยังไม่มีผู้โชคดี</p>}
+        <ol className="flex flex-col gap-2 overflow-auto lg:max-h-[75vh]">
           <AnimatePresence initial={false}>
-            {winners.slice(0, 20).map((w) => (
+            {eventWinners.slice(0, 30).map((w) => (
               <motion.li
                 key={w.id}
                 layout
                 initial={{ opacity: 0, x: 30 }}
                 animate={{ opacity: 1, x: 0 }}
-                className={`rounded-xl bg-white/5 px-3 py-2 text-sm ${w.status === "forfeited" ? "opacity-40 line-through" : ""}`}
+                className={`rounded-xl bg-white/5 px-3 py-2 text-sm ${w.status === "forfeited" ? "opacity-40" : ""}`}
               >
-                <div className="font-medium">{w.employee?.name}</div>
+                <div className={`font-medium ${w.status === "forfeited" ? "line-through" : ""}`}>{w.employee?.name}</div>
                 <div className="text-xs text-white/50">
                   {w.employee?.dept} · {w.employee?.code}
                   {w.prize ? ` · ${w.prize}` : ""}
                 </div>
+                {w.note && <div className="mt-1 text-xs text-amber-200/80">📝 {w.note}</div>}
               </motion.li>
             ))}
           </AnimatePresence>
         </ol>
       </aside>
+    </div>
+  );
+}
+
+function Reel({ label, value, spinKey, locked, size }: { label: string; value: string; spinKey: number; locked: boolean; size: string }) {
+  return (
+    <div
+      className={`relative rounded-3xl border px-4 py-6 transition-colors duration-500 ${
+        locked ? "border-gold-400/70 bg-gold-400/10 shadow-[0_0_60px_rgba(246,195,59,0.3)]" : "border-white/15 bg-black/25"
+      }`}
+    >
+      <div className="mb-2 flex items-center justify-center gap-2 text-xl text-white/60 md:text-2xl">
+        {label}
+        {locked && (
+          <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} className="text-emerald-300">
+            ✓
+          </motion.span>
+        )}
+      </div>
+      <SlotText value={value} spinKey={spinKey} locked={locked} className={`${size} font-bold leading-tight`} />
     </div>
   );
 }

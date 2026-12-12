@@ -9,10 +9,29 @@ export type Employee = {
 
 export type EmployeeInput = Omit<Employee, "id">;
 
+export type Prize = {
+  id: string;
+  event_id: string;
+  name: string;
+  quantity: number;
+  sort_order: number;
+};
+
+export type DrawEvent = {
+  id: string;
+  name: string;
+  event_date: string | null;
+  prizes: Prize[];
+};
+
 export type Winner = {
   id: string;
   prize: string | null;
+  prize_id: string | null;
+  event_id: string | null;
+  note: string | null;
   status: "won" | "forfeited";
   created_at: string;
   employee: Employee;
+  event: { name: string; event_date: string | null } | null;
 };

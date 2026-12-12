@@ -2,12 +2,18 @@ import { db, fail, ok } from "@/lib/db";
 
 type Ctx = { params: Promise<{ id: string }> };
 
+/** แก้สถานะ (won/forfeited) และ/หรือ หมายเหตุ */
 export async function PATCH(req: Request, { params }: Ctx) {
   try {
     const { id } = await params;
-    const { status } = (await req.json()) as { status: string };
-    if (status !== "won" && status !== "forfeited") return fail({ message: "สถานะไม่ถูกต้อง" }, 400);
-    const { error } = await db().from("winners").update({ status }).eq("id", id);
+    const body = (await req.json()) as { status?: string; note?: string | null };
+    const update: Record<string, unknown> = {};
+    if (body.status !== undefined) {
+      if (body.status !== "won" && body.status !== "forfeited") return fail({ message: "สถานะไม่ถูกต้อง" }, 400);
+      update.status = body.status;
+    }
+    if (body.note !== undefined) update.note = body.note?.trim() || null;
+    const { error } = await db().from("winners").update(update).eq("id", id);
     if (error) throw error;
     return ok({ ok: true });
   } catch (e) {
