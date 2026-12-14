@@ -470,9 +470,10 @@ export default function DrawPage() {
   const canDraw = loaded && employees.length > 0 && remaining > 0 && !allPrizesDone;
 
   // เลือกของรางวัล + จำนวนคน (ใช้ทั้งแถบด้านบนและตอนเต็มจอ)
-  const prizeControls = (
+  // withSelect: แสดง dropdown ของรางวัล (ตอนเต็มจอ) · ปกติเลือกจากรายการด้านซ้าย
+  const prizeControls = (withSelect: boolean) => (
     <>
-      {prizes.length > 0 && (
+      {withSelect && prizes.length > 0 && (
         <select
           className="input w-auto max-w-sm [&>option]:bg-[#1b0f3a]"
           value={prizeSel === CUSTOM ? CUSTOM : (activePrize?.id ?? "")}
@@ -520,6 +521,59 @@ export default function DrawPage() {
 
   return (
     <div className="relative z-10 flex flex-1 flex-col gap-4 px-4 pb-6 lg:flex-row">
+      {prizes.length > 0 && (
+        <aside className="glass flex w-full flex-col rounded-2xl p-3 lg:w-72 lg:shrink-0">
+          <h2 className="mb-2 flex items-baseline justify-between px-1 font-semibold text-gold-200">
+            🎁 ของรางวัล
+            <span className="text-xs font-normal text-white/50">
+              เหลือ {prizes.reduce((n, p) => n + Math.max(0, left(p)), 0)}/{prizes.reduce((n, p) => n + p.quantity, 0)} ชิ้น
+            </span>
+          </h2>
+          <ul className="flex flex-col gap-1.5 overflow-auto lg:max-h-[78vh]">
+            {prizes.map((p) => {
+              const l = Math.max(0, left(p));
+              const done = l <= 0;
+              const active = prizeSel !== CUSTOM && activePrize?.id === p.id;
+              return (
+                <li key={p.id}>
+                  <button
+                    className={`w-full rounded-xl px-3 py-2 text-left transition ${
+                      active
+                        ? "bg-gold-400/20 ring-1 ring-gold-300"
+                        : done
+                          ? "cursor-not-allowed opacity-40"
+                          : "bg-white/5 hover:bg-white/10"
+                    }`}
+                    onClick={() => setPrizeSel(p.id)}
+                    disabled={done || busy || !!respin}
+                    aria-pressed={active}
+                    title={p.name}
+                  >
+                    <div className={`line-clamp-2 text-sm font-medium ${active ? "text-gold-200" : ""} ${done ? "line-through" : ""}`}>{p.name}</div>
+                    <div className="mt-1 flex items-center gap-2">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                        <div className={`h-full rounded-full ${done ? "bg-white/30" : "bg-gold-400"}`} style={{ width: `${(l / p.quantity) * 100}%` }} />
+                      </div>
+                      <span className={`shrink-0 text-xs tabular-nums ${done ? "text-emerald-300" : "text-white/70"}`}>
+                        {done ? "✓ หมดแล้ว" : `เหลือ ${l}/${p.quantity}`}
+                      </span>
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+            <li>
+              <button
+                className={`w-full rounded-xl px-3 py-2 text-left text-sm transition ${prizeSel === CUSTOM ? "bg-gold-400/20 ring-1 ring-gold-300" : "bg-white/5 text-white/60 hover:bg-white/10"}`}
+                onClick={() => setPrizeSel(CUSTOM)}
+                disabled={busy || !!respin}
+              >
+                ✏️ พิมพ์ชื่อของรางวัลเอง
+              </button>
+            </li>
+          </ul>
+        </aside>
+      )}
       <section className="flex min-w-0 flex-1 flex-col gap-4">
         {/* แถบตั้งค่า */}
         <div className="glass flex flex-wrap items-center gap-3 rounded-2xl p-3">
@@ -540,7 +594,7 @@ export default function DrawPage() {
               </option>
             ))}
           </select>
-          {prizeControls}
+          {prizeControls(false)}
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -571,7 +625,7 @@ export default function DrawPage() {
         >
           {isFull && (phase === "idle" || phase === "full") && !respin && (
             <div className="absolute left-4 top-4 z-20 flex flex-wrap items-center gap-2 text-left opacity-40 transition hover:opacity-100 focus-within:opacity-100">
-              {prizeControls}
+              {prizeControls(true)}
               <button className="btn-ghost text-sm" onClick={toggleFullscreen} title="ออกจากเต็มจอ">
                 ✕
               </button>
