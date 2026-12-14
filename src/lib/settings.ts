@@ -8,6 +8,7 @@ export type DrawSettings = {
   slowItems: number; // จำนวนรายการที่ค่อย ๆ ช้าลงก่อนแสดงรายการจริง
   fastMs: number; // ความเร็วตอนหมุนเร็ว (ms ต่อรอบ)
   slowMs: number; // ความช้าก่อนหยุด (ms ต่อรอบ)
+  revealGapMs: number; // สุ่มหลายคน: ระยะห่างการหยุดของแต่ละช่อง
   volume: number; // 0-1
   sounds: Record<SlotKey, SlotConfig>; // เสียงแต่ละจังหวะ
 };
@@ -18,6 +19,7 @@ export const DEFAULT_SETTINGS: DrawSettings = {
   slowItems: 8,
   fastMs: 50,
   slowMs: 550,
+  revealGapMs: 300,
   volume: 0.8,
   sounds: DEFAULT_SLOTS,
 };

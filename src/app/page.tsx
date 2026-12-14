@@ -19,7 +19,6 @@ type DrawResult = Omit<Winner, "employee" | "event"> & { employee: Employee; rem
 type DrawResponse = DrawResult & { winners?: DrawResult[] };
 type MultiSlot = { text: string; key: number; locked: boolean; sub: string };
 const MAX_MULTI = 10;
-const REVEAL_GAP_MS = 400; // สุ่มหลายคน: ช่องถัดไปเริ่มชะลอหลังช่องก่อนหน้าหยุดแล้วเท่านี้
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const CUSTOM = "__custom__";
@@ -304,11 +303,10 @@ export default function DrawPage() {
       const ord = getOrder();
       const isWinner = (v: string) => !!st.res?.some((w) => w.employee.name === v);
       const stop = () => !alive.current || !!st.failed;
-      const { nameSeconds, slowItems, fastMs, slowMs } = settings;
+      const { nameSeconds, slowItems, fastMs, slowMs, revealGapMs } = settings;
       const slowMsTotal = slowDuration(slowItems, fastMs, slowMs);
       const t0 = performance.now();
       const locked: boolean[] = Array(n).fill(false);
-      const lockedAt: number[] = Array(n).fill(0);
       const patch = (i: number, p: Partial<MultiSlot>) =>
         setMulti((m) => m.map((x, j) => (j === i ? { ...x, ...p, key: p.text !== undefined ? x.key + 1 : x.key } : x)));
 
@@ -318,12 +316,8 @@ export default function DrawPage() {
             show: (v) => patch(i, { text: v }),
             next: () => ord.names(isWinner),
             final: () => st.res![i].employee.name,
-            // เฉลยเรียงทีละคน: ช่องแรกตามเวลาที่ตั้ง ช่องถัดไปเริ่มชะลอเมื่อช่องก่อนหน้าหยุดแล้ว
-            ready: () =>
-              !!st.res &&
-              (i === 0
-                ? performance.now() - t0 >= nameSeconds * 1000 - slowMsTotal
-                : lockedAt[i - 1] > 0 && performance.now() - lockedAt[i - 1] >= REVEAL_GAP_MS),
+            // หมุนและชะลอพร้อมกัน แล้วหยุดเรียงตามลำดับ ห่างกันช่องละ revealGapMs
+            ready: () => !!st.res && performance.now() - t0 >= nameSeconds * 1000 - slowMsTotal + i * revealGapMs,
             stop,
             fastMs,
             slowMs,
@@ -332,7 +326,6 @@ export default function DrawPage() {
           }).then(() => {
             if (stop() || !st.res) return;
             locked[i] = true;
-            lockedAt[i] = performance.now();
             lock();
             const e = st.res[i].employee;
             patch(i, { locked: true, sub: `แผนก ${e.dept || "-"} | ${e.code || "-"}` });
@@ -849,6 +842,7 @@ export default function DrawPage() {
           <Slider label="จำนวนรายการช่วงค่อย ๆ ช้าลงก่อนหยุด" unit="รายการ" min={1} max={30} step={1} k="slowItems" s={settings} set={updateSettings} />
           <Slider label="ความเร็วตอนหมุน (น้อย = เร็ว)" unit="ms/รอบ" min={30} max={200} step={10} k="fastMs" s={settings} set={updateSettings} />
           <Slider label="ความช้าก่อนหยุด (มาก = ช้า)" unit="ms/รอบ" min={200} max={1500} step={50} k="slowMs" s={settings} set={updateSettings} />
+          <Slider label="สุ่มหลายคน: ระยะห่างการเฉลยแต่ละคน" unit="ms" min={0} max={2000} step={50} k="revealGapMs" s={settings} set={updateSettings} />
           <Slider label="ระดับเสียง" unit="%" min={0} max={1} step={0.05} k="volume" s={settings} set={updateSettings} pct />
           <p className="text-xs text-white/50">
             ค่าที่ปรับจะถูกจำไว้ในเบราว์เซอร์เครื่องนี้ (LocalStorage) · เปลี่ยนเสียงแต่ละจังหวะได้ที่เมนู{" "}
