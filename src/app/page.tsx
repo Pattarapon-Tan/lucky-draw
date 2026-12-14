@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import SlotText from "@/components/SlotText";
@@ -591,19 +590,14 @@ export default function DrawPage() {
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 1.2 }}
               >
-                <div className="flex flex-col items-center gap-2">
-                  <Image src="/logo.png" alt="Dongjin Electronics" width={110} height={110} priority className="size-[110px] drop-shadow-[0_0_30px_rgba(96,165,250,0.35)]" />
-                  <div className="text-lg font-medium text-white/80 md:text-xl">บริษัท ดองจิน อีเล็คโทรนิคส์ จำกัด</div>
-                  <div className="text-sm text-white/50">Dongjin Electronics Co., Ltd.</div>
-                </div>
                 <motion.div
-                  className="text-[90px] leading-none drop-shadow-[0_0_40px_rgba(252,217,106,0.5)]"
+                  className="text-[120px] leading-none drop-shadow-[0_0_40px_rgba(252,217,106,0.5)]"
                   animate={{ y: [0, -14, 0] }}
                   transition={{ duration: 2.4, repeat: Infinity }}
                 >
                   🎁
                 </motion.div>
-                <h1 className="text-5xl font-bold text-gold md:text-7xl">{prizeName || "Lucky Draw"}</h1>
+                <h1 className="max-w-full break-words px-4 py-[0.15em] text-5xl font-bold leading-[1.4] text-gold md:text-7xl">{prizeName || "Lucky Draw"}</h1>
                 {activePrize && (
                   <p className="text-xl text-white/70">
                     รางวัลนี้เหลือ {left(activePrize)} จาก {activePrize.quantity} รางวัล
