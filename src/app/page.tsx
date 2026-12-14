@@ -678,11 +678,7 @@ export default function DrawPage() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.9 }}
               >
-                {shownPrize && (
-                  <div className="text-2xl text-white/70 md:text-3xl">
-                    🎁 ลุ้นรางวัล: {shownPrize} × {multi.length}
-                  </div>
-                )}
+                {shownPrize && <PrizeBanner label="🎁 ลุ้นรางวัล" name={shownPrize} count={multi.length} small />}
                 <div className={`grid w-full gap-x-12 gap-y-2 ${multi.length > 3 ? "md:grid-cols-2" : "max-w-6xl"}`}>
                   {multi.map((m, i) => (
                     <div key={i} className="flex min-w-0 items-center gap-4 text-left">
@@ -712,11 +708,7 @@ export default function DrawPage() {
               >
                 <div className="rays pointer-events-none absolute left-1/2 top-1/2 -z-10 size-[140vmin] -translate-x-1/2 -translate-y-1/2" />
                 <div className="text-3xl text-white/80 md:text-4xl">🎉 ขอแสดงความยินดี 🎉</div>
-                {results[0].prize && (
-                  <div className="text-2xl font-semibold text-pink-300 drop-shadow-[0_0_20px_rgba(244,114,182,0.6)] md:text-4xl">
-                    🏆 {results[0].prize} × {results.length}
-                  </div>
-                )}
+                {results[0].prize && <PrizeBanner label="🏆 ได้รับรางวัล" name={results[0].prize} count={results.length} small />}
                 <div className={`grid w-full gap-x-12 gap-y-3 py-2 ${results.length > 3 ? "md:grid-cols-2" : "max-w-6xl"}`}>
                   {results.map((w, i) => {
                     const n = notes[w.id];
@@ -788,7 +780,7 @@ export default function DrawPage() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.85 }}
               >
-                {shownPrize && <div className="text-2xl text-white/70 md:text-3xl">🎁 ลุ้นรางวัล: {shownPrize}</div>}
+                {shownPrize && <PrizeBanner label="🎁 ลุ้นรางวัล" name={shownPrize} />}
                 <div className="flex w-full flex-col gap-6">
                   <Reel label="แผนก" value={deptText} spinKey={deptLocked ? -1 : deptKey} locked={deptLocked} size="text-[clamp(4rem,min(9vw,13vh),13rem)]" />
                   <Reel
@@ -819,12 +811,7 @@ export default function DrawPage() {
                 >
                   🎉 ขอแสดงความยินดี 🎉
                 </motion.div>
-                {result.prize && (
-                  <div className="text-3xl font-semibold text-pink-300 drop-shadow-[0_0_20px_rgba(244,114,182,0.6)] md:text-5xl">
-                    🏆 {result.prize}
-                    {result.prize_code && <span className="ml-3 rounded-lg bg-pink-400/15 px-3 py-0.5 text-pink-200">{result.prize_code}</span>}
-                  </div>
-                )}
+                {result.prize && <PrizeBanner label="🏆 ได้รับรางวัล" name={result.prize} code={result.prize_code} />}
                 {result.prize_sponsor && (
                   <div className="text-xl text-white/70 md:text-2xl">🤝 สนับสนุนโดย {result.prize_sponsor}</div>
                 )}
@@ -944,6 +931,24 @@ export default function DrawPage() {
 const rowsOf = (n: number) => (n > 3 ? Math.ceil(n / 2) : n); // เกิน 3 คนแบ่งเป็น 2 คอลัมน์
 const metaSize = (n: number) =>
   rowsOf(n) <= 3 ? "min-h-[2.6rem] text-[clamp(1.4rem,min(2.6vw,4vh),2.4rem)]" : rowsOf(n) <= 4 ? "min-h-[2.2rem] text-[clamp(1.2rem,min(2.1vw,3.4vh),2rem)]" : "min-h-[1.9rem] text-[clamp(1rem,min(1.6vw,2.8vh),1.6rem)]";
+
+/** ชื่อของรางวัลตัวใหญ่ ชัด ๆ (ตอนหมุนและตอนประกาศ) */
+function PrizeBanner({ label, name, count = 1, code, small }: { label: string; name: string; count?: number; code?: string | null; small?: boolean }) {
+  return (
+    <div className="flex max-w-full flex-col items-center gap-1">
+      <span className="text-lg tracking-wide text-white/60 md:text-2xl">{label}</span>
+      <div
+        className={`max-w-full break-words rounded-3xl border-2 border-pink-300/40 bg-pink-500/20 px-[0.6em] py-[0.05em] text-center font-extrabold leading-[1.4] text-white shadow-[0_0_40px_rgba(244,114,182,0.35)] [text-shadow:0_2px_12px_rgba(0,0,0,0.6)] ${
+          small ? "text-[clamp(2rem,min(4.2vw,6.5vh),4.5rem)]" : "text-[clamp(2.5rem,min(5.5vw,9vh),6.5rem)]"
+        }`}
+      >
+        {name}
+        {count > 1 && <span className="text-pink-200"> × {count}</span>}
+        {code && <span className="ml-[0.4em] rounded-xl bg-pink-400/25 px-[0.3em] align-middle text-[0.6em] text-pink-100">{code}</span>}
+      </div>
+    </div>
+  );
+}
 
 function WinnerMeta({ w, n }: { w: DrawResult; n: number }) {
   return (
