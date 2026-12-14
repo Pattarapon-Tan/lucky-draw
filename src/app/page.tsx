@@ -327,7 +327,8 @@ export default function DrawPage() {
             locked[i] = true;
             lock();
             const e = st.res[i].employee;
-            patch(i, { locked: true, sub: `แผนก ${e.dept || "-"} | ${e.code || "-"}` });
+            const code = st.res[i].prize_code;
+            patch(i, { locked: true, sub: `${code ? `🎁 ${code} · ` : ""}แผนก ${e.dept || "-"} | ${e.code || "-"}` });
           }),
         ),
       );
@@ -692,6 +693,7 @@ export default function DrawPage() {
                               <span className="text-white/45">กำลังสุ่มแทน...</span>
                             ) : (
                               <>
+                                {w.prize_code && <span className="mr-2 rounded-md bg-pink-400/15 px-2 text-pink-200">{w.prize_code}</span>}
                                 แผนก {w.employee.dept || "-"} | {w.employee.code || "-"}
                                 {w.employee.name_en && <span className="text-white/45"> · {w.employee.name_en}</span>}
                               </>
@@ -772,6 +774,7 @@ export default function DrawPage() {
                 {result.prize && (
                   <div className="text-3xl font-semibold text-pink-300 drop-shadow-[0_0_20px_rgba(244,114,182,0.6)] md:text-5xl">
                     🏆 {result.prize}
+                    {result.prize_code && <span className="ml-3 rounded-lg bg-pink-400/15 px-3 py-0.5 text-pink-200">{result.prize_code}</span>}
                   </div>
                 )}
                 <div className="w-full px-2 py-4">
@@ -874,6 +877,7 @@ export default function DrawPage() {
                 <div className="text-xs text-white/50">
                   {w.employee?.dept} · {w.employee?.code}
                   {w.prize ? ` · ${w.prize}` : ""}
+                  {w.prize_code ? ` (${w.prize_code})` : ""}
                 </div>
                 {w.note && <div className="mt-1 text-xs text-amber-200/80">📝 {w.note}</div>}
               </motion.li>

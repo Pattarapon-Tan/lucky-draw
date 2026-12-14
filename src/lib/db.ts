@@ -13,7 +13,7 @@ export function db() {
 }
 
 export const EMPLOYEE_COLS = "id,no,dept,code,name,name_en";
-export const WINNER_COLS = `id,prize,prize_id,event_id,note,status,created_at,employee:employees(${EMPLOYEE_COLS}),event:events(name,event_date)`;
+export const WINNER_COLS = `id,prize,prize_id,prize_code,event_id,note,status,created_at,employee:employees(${EMPLOYEE_COLS}),event:events(name,event_date)`;
 
 /** ดึงข้อมูลทั้งหมดแบบแบ่งหน้า (Supabase จำกัด 1000 แถวต่อครั้ง) */
 export async function fetchAll<T>(table: string, select: string, order: { col: string; asc: boolean }[]) {
@@ -37,7 +37,7 @@ export function fail(err: unknown, status: number = 500) {
   const e = err as { message?: string; code?: string };
   let message = e?.message ?? "เกิดข้อผิดพลาด";
   if (e?.code === "42P01" || e?.code === "PGRST205" || e?.code === "42703" || e?.code === "PGRST200" || e?.code === "PGRST204") {
-    message = "ฐานข้อมูลยังไม่อัปเดต: กรุณารันไฟล์ใน supabase/migrations/ (002 และ 003) ใน Supabase SQL Editor";
+    message = "ฐานข้อมูลยังไม่อัปเดต: กรุณารันไฟล์ใน supabase/migrations/ (002, 003 และ 004) ใน Supabase SQL Editor";
   } else if (e?.code === "23505") {
     message = "รหัสพนักงานนี้มีอยู่แล้ว";
     status = 409;

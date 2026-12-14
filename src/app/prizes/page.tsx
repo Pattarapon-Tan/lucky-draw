@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Modal from "@/components/Modal";
+import { formatCodes, parseCodes } from "@/lib/prizeCodes";
 import { api } from "@/lib/api";
 import { thaiDate } from "@/lib/date";
 import type { DrawEvent, Prize, Winner } from "@/lib/types";
@@ -16,6 +17,8 @@ export default function PrizesPage() {
   const [eventForm, setEventForm] = useState<{ id?: string; name: string; event_date: string } | null>(null);
   const [prizeName, setPrizeName] = useState("");
   const [prizeQty, setPrizeQty] = useState(1);
+  const [prizeCodes, setPrizeCodes] = useState("");
+  const parsedCodes = useMemo(() => parseCodes(prizeCodes), [prizeCodes]);
 
   const load = useCallback(
     () =>
@@ -73,13 +76,14 @@ export default function PrizesPage() {
     ev.preventDefault();
     if (!selected || !prizeName.trim()) return;
     void run(async () => {
-      await api("/api/prizes", { method: "POST", json: { event_id: selected.id, name: prizeName, quantity: prizeQty } });
+      await api("/api/prizes", { method: "POST", json: { event_id: selected.id, name: prizeName, quantity: prizeQty, codes: prizeCodes } });
       setPrizeName("");
       setPrizeQty(1);
+      setPrizeCodes("");
     });
   };
 
-  const updatePrize = (p: Prize, patch: Partial<Prize>) =>
+  const updatePrize = (p: Prize, patch: Partial<Omit<Prize, "codes">> & { codes?: string }) =>
     void run(() => api(`/api/prizes/${p.id}`, { method: "PATCH", json: patch }));
 
   const move = (idx: number, dir: -1 | 1) => {
@@ -171,10 +175,19 @@ export default function PrizesPage() {
                     type="number"
                     min={1}
                     className="input w-24"
-                    value={prizeQty}
+                    value={parsedCodes.length || prizeQty}
                     onChange={(e) => setPrizeQty(Math.max(1, Number(e.target.value) || 1))}
+                    disabled={parsedCodes.length > 0}
+                    title={parsedCodes.length ? "จำนวนตามรหัสที่กรอก" : undefined}
                   />
                 </label>
+                <input
+                  className="input w-64"
+                  placeholder="รหัส (ไม่บังคับ) เช่น D001-6"
+                  value={prizeCodes}
+                  onChange={(e) => setPrizeCodes(e.target.value)}
+                  title="ใส่เป็นช่วง D001-6 หรือ D001-D006 หรือคั่นด้วยจุลภาค A1, A5, B3"
+                />
                 <button className="btn-gold" disabled={!prizeName.trim()}>
                   ＋ เพิ่มของรางวัล
                 </button>
@@ -187,6 +200,7 @@ export default function PrizesPage() {
                       <th className="px-3 py-2">ลำดับ</th>
                       <th className="px-3 py-2">ของรางวัล</th>
                       <th className="px-3 py-2">จำนวน</th>
+                      <th className="min-w-[220px] px-3 py-2">รหัส</th>
                       <th className="px-3 py-2">แจกแล้ว</th>
                       <th className="px-3 py-2 text-right">จัดการ</th>
                     </tr>
@@ -194,7 +208,7 @@ export default function PrizesPage() {
                   <tbody>
                     {selected.prizes.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="px-3 py-8 text-center text-white/50">
+                        <td colSpan={6} className="px-3 py-8 text-center text-white/50">
                           ยังไม่มีของรางวัลในงานนี้
                         </td>
                       </tr>
@@ -228,6 +242,22 @@ export default function PrizesPage() {
                               className="w-20 rounded-lg bg-transparent px-2 py-1 outline-none hover:bg-white/5 focus:bg-white/10"
                               defaultValue={p.quantity}
                               onBlur={(e) => Number(e.target.value) !== p.quantity && updatePrize(p, { quantity: Number(e.target.value) })}
+                              disabled={p.codes.length > 0}
+                              title={p.codes.length ? "จำนวนตามรหัส (ลบรหัสออกเพื่อแก้จำนวนเอง)" : undefined}
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              key={`${p.id}-${p.codes.join()}`}
+                              className="w-full rounded-lg bg-transparent px-2 py-1 font-mono text-xs outline-none placeholder:text-white/30 hover:bg-white/5 focus:bg-white/10"
+                              placeholder="ไม่ใช้รหัส เช่น D001-6"
+                              defaultValue={formatCodes(p.codes)}
+                              title={p.codes.join(", ")}
+                              onBlur={(e) => {
+                                const next = parseCodes(e.target.value);
+                                if (next.join() !== p.codes.join()) updatePrize(p, { codes: e.target.value });
+                              }}
+                              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                             />
                           </td>
                           <td className="px-3 py-2">
@@ -246,7 +276,7 @@ export default function PrizesPage() {
                   </tbody>
                 </table>
               </div>
-              <p className="text-xs text-white/40">คลิกที่ชื่อหรือจำนวนเพื่อแก้ไขได้ทันที · ลำดับนี้คือลำดับที่จะสุ่มในหน้าห้องสุ่มรางวัล</p>
+              <p className="text-xs text-white/40">คลิกที่ชื่อ จำนวน หรือรหัสเพื่อแก้ไขได้ทันที (รหัสใส่เป็นช่วง D001-6 หรือคั่นด้วยจุลภาค และจะแจกตามลำดับ) · ลำดับนี้คือลำดับที่จะสุ่มในหน้าห้องสุ่มรางวัล</p>
             </>
           )}
         </section>

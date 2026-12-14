@@ -7,7 +7,7 @@ export async function GET() {
   try {
     const { data, error } = await db()
       .from("events")
-      .select("id,name,event_date,prizes(id,event_id,name,quantity,sort_order)")
+      .select("id,name,event_date,prizes(id,event_id,name,quantity,sort_order,codes)")
       .order("event_date", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: false })
       .order("sort_order", { referencedTable: "prizes", ascending: true })

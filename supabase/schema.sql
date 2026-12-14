@@ -58,3 +58,7 @@ create table if not exists public.sounds (
   created_at timestamptz not null default now()
 );
 alter table public.sounds enable row level security;
+
+-- ===== 004: รหัสของรางวัล =====
+alter table public.prizes add column if not exists codes text[] not null default '{}';
+alter table public.winners add column if not exists prize_code text;

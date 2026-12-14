@@ -73,6 +73,7 @@ export default function WinnersPage() {
         i + 1,
         eventLabel(w.event),
         w.prize,
+        w.prize_code,
         w.employee?.dept,
         w.employee?.code,
         w.employee?.name,
@@ -84,7 +85,7 @@ export default function WinnersPage() {
         .map(esc)
         .join(","),
     );
-    const csv = ["ลำดับ,งาน,ของรางวัล,แผนก,รหัสพนักงาน,ชื่อพนักงาน,Employee name,สถานะ,หมายเหตุ,เวลา", ...rows].join("\r\n");
+    const csv = ["ลำดับ,งาน,ของรางวัล,รหัสรางวัล,แผนก,รหัสพนักงาน,ชื่อพนักงาน,Employee name,สถานะ,หมายเหตุ,เวลา", ...rows].join("\r\n");
     const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: "lucky-draw-winners.csv" });
     a.click();
@@ -146,7 +147,10 @@ export default function WinnersPage() {
               <tr key={w.id} className={`border-t border-white/5 ${w.status === "forfeited" ? "opacity-50" : ""}`}>
                 <td className="px-3 py-2 text-white/60">{shown.length - i}</td>
                 <td className="px-3 py-2 text-white/70">{w.event?.name ?? "-"}</td>
-                <td className="px-3 py-2">{w.prize ?? "-"}</td>
+                <td className="px-3 py-2">
+                  {w.prize ?? "-"}
+                  {w.prize_code && <span className="ml-2 rounded-md bg-pink-400/15 px-2 py-0.5 text-xs text-pink-200">{w.prize_code}</span>}
+                </td>
                 <td className="px-3 py-2">{w.employee?.dept}</td>
                 <td className="px-3 py-2 font-mono">{w.employee?.code}</td>
                 <td className="px-3 py-2">

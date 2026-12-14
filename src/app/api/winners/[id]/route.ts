@@ -11,6 +11,22 @@ export async function PATCH(req: Request, { params }: Ctx) {
     if (body.status !== undefined) {
       if (body.status !== "won" && body.status !== "forfeited") return fail({ message: "สถานะไม่ถูกต้อง" }, 400);
       update.status = body.status;
+      if (body.status === "won") {
+        // กลับมาเป็น "ได้รับรางวัล": รหัสของรางวัลต้องยังไม่ถูกมอบให้คนอื่น
+        const { data: w, error: e1 } = await db().from("winners").select("prize_id,prize_code").eq("id", id).single();
+        if (e1) throw e1;
+        if (w.prize_id && w.prize_code) {
+          const { count, error: e2 } = await db()
+            .from("winners")
+            .select("id", { count: "exact", head: true })
+            .eq("prize_id", w.prize_id)
+            .eq("prize_code", w.prize_code)
+            .eq("status", "won")
+            .neq("id", id);
+          if (e2) throw e2;
+          if (count) return fail({ message: `รหัสรางวัล ${w.prize_code} ถูกมอบให้คนอื่นไปแล้ว` }, 409);
+        }
+      }
     }
     if (body.note !== undefined) update.note = body.note?.trim() || null;
     const { error } = await db().from("winners").update(update).eq("id", id);
