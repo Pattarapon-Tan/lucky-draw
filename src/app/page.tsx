@@ -16,7 +16,7 @@ import { useStoredBool, useStoredString } from "@/lib/useStored";
 type Phase = "idle" | "spin" | "nameLocked" | "full";
 type DrawResult = Omit<Winner, "employee" | "event"> & { employee: Employee; remaining: number };
 type DrawResponse = DrawResult & { winners?: DrawResult[] };
-type MultiSlot = { text: string; key: number; locked: boolean; sub: string };
+type MultiSlot = { text: string; key: number; locked: boolean; winner: DrawResult | null };
 const MAX_MULTI = 10;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -286,7 +286,7 @@ export default function DrawPage() {
       setResults([]);
       setNotes({});
       setRespin(null);
-      setMulti(Array.from({ length: n }, () => ({ text: "", key: 0, locked: false, sub: "" })));
+      setMulti(Array.from({ length: n }, () => ({ text: "", key: 0, locked: false, winner: null })));
       setPhase("spin");
       spinStart();
       startLoop();
@@ -326,9 +326,7 @@ export default function DrawPage() {
             if (stop() || !st.res) return;
             locked[i] = true;
             lock();
-            const e = st.res[i].employee;
-            const code = st.res[i].prize_code;
-            patch(i, { locked: true, sub: `${code ? `🎁 ${code} · ` : ""}แผนก ${e.dept || "-"} | ${e.code || "-"}` });
+            patch(i, { locked: true, winner: st.res[i] });
           }),
         ),
       );
@@ -631,7 +629,7 @@ export default function DrawPage() {
                     🎁 ลุ้นรางวัล: {shownPrize} × {multi.length}
                   </div>
                 )}
-                <div className={`grid w-full gap-x-12 gap-y-2 ${multi.length > 5 ? "md:grid-cols-2" : "max-w-6xl"}`}>
+                <div className={`grid w-full gap-x-12 gap-y-2 ${multi.length > 3 ? "md:grid-cols-2" : "max-w-6xl"}`}>
                   {multi.map((m, i) => (
                     <div key={i} className="flex min-w-0 items-center gap-4 text-left">
                       <span className={`w-12 shrink-0 text-right text-3xl font-bold ${m.locked ? "text-gold-300" : "text-white/30"}`}>{i + 1}</span>
@@ -642,7 +640,7 @@ export default function DrawPage() {
                           locked={m.locked}
                           className={`${multiSize(multi.length)} font-extrabold leading-[1.3]`}
                         />
-                        <div className="h-7 truncate text-lg text-white/60">{m.sub}</div>
+                        <div className={`${metaSize(multi.length)} flex items-center`}>{m.winner && <WinnerMeta w={m.winner} n={multi.length} />}</div>
                       </div>
                     </div>
                   ))}
@@ -665,7 +663,7 @@ export default function DrawPage() {
                     🏆 {results[0].prize} × {results.length}
                   </div>
                 )}
-                <div className={`grid w-full gap-x-12 gap-y-3 py-2 ${results.length > 5 ? "md:grid-cols-2" : "max-w-6xl"}`}>
+                <div className={`grid w-full gap-x-12 gap-y-3 py-2 ${results.length > 3 ? "md:grid-cols-2" : "max-w-6xl"}`}>
                   {results.map((w, i) => {
                     const n = notes[w.id];
                     return (
@@ -688,15 +686,11 @@ export default function DrawPage() {
                               {w.employee.name}
                             </div>
                           )}
-                          <div className="truncate text-lg text-white/70">
+                          <div className={`flex min-w-0 items-center ${metaSize(results.length)}`}>
                             {respin?.index === i ? (
-                              <span className="text-white/45">กำลังสุ่มแทน...</span>
+                              <span className="text-[0.75em] text-white/45">กำลังสุ่มแทน...</span>
                             ) : (
-                              <>
-                                {w.prize_code && <span className="mr-2 rounded-md bg-pink-400/15 px-2 text-pink-200">{w.prize_code}</span>}
-                                แผนก {w.employee.dept || "-"} | {w.employee.code || "-"}
-                                {w.employee.name_en && <span className="text-white/45"> · {w.employee.name_en}</span>}
-                              </>
+                              <WinnerMeta w={w} n={results.length} />
                             )}
                           </div>
                           <div className="mt-1 flex items-center gap-2">
@@ -889,9 +883,33 @@ export default function DrawPage() {
   );
 }
 
+/** สุ่มหลายคน: แผนก (เด่น) + รหัสพนักงาน + รหัสรางวัล ใต้ชื่อ */
+const rowsOf = (n: number) => (n > 3 ? Math.ceil(n / 2) : n); // เกิน 3 คนแบ่งเป็น 2 คอลัมน์
+const metaSize = (n: number) =>
+  rowsOf(n) <= 3 ? "min-h-[2.6rem] text-[clamp(1.4rem,min(2.6vw,4vh),2.4rem)]" : rowsOf(n) <= 4 ? "min-h-[2.2rem] text-[clamp(1.2rem,min(2.1vw,3.4vh),2rem)]" : "min-h-[1.9rem] text-[clamp(1rem,min(1.6vw,2.8vh),1.6rem)]";
+
+function WinnerMeta({ w, n }: { w: DrawResult; n: number }) {
+  return (
+    <span className={`flex min-w-0 items-center gap-3 ${metaSize(n)}`}>
+      <span className="shrink-0 rounded-lg bg-sky-400/20 px-3 font-bold text-sky-100">{w.employee.dept || "-"}</span>
+      {w.prize_code && <span className="shrink-0 rounded-md bg-pink-400/15 px-2 text-[0.75em] text-pink-200">🎁 {w.prize_code}</span>}
+      <span className="truncate text-[0.75em] text-white/60">
+        {w.employee.code || "-"}
+        {w.employee.name_en && <span className="text-white/40"> · {w.employee.name_en}</span>}
+      </span>
+    </span>
+  );
+}
+
 /** ขนาดตัวอักษรชื่อเมื่อสุ่มหลายคน */
 const multiSize = (n: number) =>
-  n <= 3 ? "text-[clamp(2.5rem,min(6vw,9vh),6rem)]" : n <= 5 ? "text-[clamp(2rem,min(4.5vw,7vh),4.5rem)]" : "text-[clamp(1.6rem,min(2.8vw,5.5vh),3.4rem)]";
+  n <= 2
+    ? "text-[clamp(2.5rem,min(5vw,9vh),6rem)]"
+    : n <= 3
+      ? "text-[clamp(2rem,min(4.5vw,7vh),4.5rem)]"
+      : n <= 6
+        ? "text-[clamp(1.8rem,min(2.9vw,7vh),3.8rem)]"
+        : "text-[clamp(1.5rem,min(2.4vw,5vh),3rem)]";
 
 function Reel({ label, value, spinKey, locked, size }: { label: string; value: string; spinKey: number; locked: boolean; size: string }) {
   return (
