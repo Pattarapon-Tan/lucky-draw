@@ -9,6 +9,7 @@ const links = [
   { href: "/employees", label: "👥 รายชื่อพนักงาน" },
   { href: "/prizes", label: "🎀 งาน & ของรางวัล" },
   { href: "/winners", label: "🏆 ผู้โชคดี" },
+  { href: "/dashboard", label: "📊 Dashboard" },
   { href: "/sounds", label: "🔊 เสียง" },
 ];
 
