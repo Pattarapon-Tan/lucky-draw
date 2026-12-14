@@ -19,7 +19,7 @@ type DrawResult = Omit<Winner, "employee" | "event"> & { employee: Employee; rem
 type DrawResponse = DrawResult & { winners?: DrawResult[] };
 type MultiSlot = { text: string; key: number; locked: boolean; sub: string };
 const MAX_MULTI = 10;
-const STAGGER_MS = 700; // ระยะห่างการหยุดของแต่ละช่องเมื่อสุ่มหลายคน
+const REVEAL_GAP_MS = 400; // สุ่มหลายคน: ช่องถัดไปเริ่มชะลอหลังช่องก่อนหน้าหยุดแล้วเท่านี้
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const CUSTOM = "__custom__";
@@ -308,6 +308,7 @@ export default function DrawPage() {
       const slowMsTotal = slowDuration(slowItems, fastMs, slowMs);
       const t0 = performance.now();
       const locked: boolean[] = Array(n).fill(false);
+      const lockedAt: number[] = Array(n).fill(0);
       const patch = (i: number, p: Partial<MultiSlot>) =>
         setMulti((m) => m.map((x, j) => (j === i ? { ...x, ...p, key: p.text !== undefined ? x.key + 1 : x.key } : x)));
 
@@ -317,7 +318,12 @@ export default function DrawPage() {
             show: (v) => patch(i, { text: v }),
             next: () => ord.names(isWinner),
             final: () => st.res![i].employee.name,
-            ready: () => !!st.res && performance.now() - t0 >= nameSeconds * 1000 + i * STAGGER_MS - slowMsTotal,
+            // เฉลยเรียงทีละคน: ช่องแรกตามเวลาที่ตั้ง ช่องถัดไปเริ่มชะลอเมื่อช่องก่อนหน้าหยุดแล้ว
+            ready: () =>
+              !!st.res &&
+              (i === 0
+                ? performance.now() - t0 >= nameSeconds * 1000 - slowMsTotal
+                : lockedAt[i - 1] > 0 && performance.now() - lockedAt[i - 1] >= REVEAL_GAP_MS),
             stop,
             fastMs,
             slowMs,
@@ -326,6 +332,7 @@ export default function DrawPage() {
           }).then(() => {
             if (stop() || !st.res) return;
             locked[i] = true;
+            lockedAt[i] = performance.now();
             lock();
             const e = st.res[i].employee;
             patch(i, { locked: true, sub: `แผนก ${e.dept || "-"} | ${e.code || "-"}` });
@@ -457,12 +464,67 @@ export default function DrawPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [draw]);
 
+  const [isFull, setIsFull] = useState(false);
+  useEffect(() => {
+    const on = () => setIsFull(document.fullscreenElement === stageRef.current);
+    document.addEventListener("fullscreenchange", on);
+    return () => document.removeEventListener("fullscreenchange", on);
+  }, []);
+
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void stageRef.current?.requestFullscreen();
   };
 
   const canDraw = loaded && employees.length > 0 && remaining > 0 && !allPrizesDone;
+
+  // เลือกของรางวัล + จำนวนคน (ใช้ทั้งแถบด้านบนและตอนเต็มจอ)
+  const prizeControls = (
+    <>
+      {prizes.length > 0 && (
+        <select
+          className="input w-auto max-w-sm [&>option]:bg-[#1b0f3a]"
+          value={prizeSel === CUSTOM ? CUSTOM : (activePrize?.id ?? "")}
+          onChange={(e) => setPrizeSel(e.target.value)}
+          disabled={busy}
+          aria-label="ของรางวัล"
+        >
+          {allPrizesDone && <option value="">🎉 แจกครบทุกรางวัลแล้ว</option>}
+          {prizes.map((p) => (
+            <option key={p.id} value={p.id} disabled={left(p) <= 0}>
+              🎁 {p.name} (เหลือ {Math.max(0, left(p))}/{p.quantity})
+            </option>
+          ))}
+          <option value={CUSTOM}>✏️ พิมพ์ชื่อของรางวัลเอง</option>
+        </select>
+      )}
+      {(prizes.length === 0 || prizeSel === CUSTOM) && (
+        <input
+          className="input max-w-xs"
+          placeholder="🎁 ของรางวัล (ไม่บังคับ)"
+          value={customPrize}
+          onChange={(e) => setCustomPrize(e.target.value)}
+          disabled={busy}
+        />
+      )}
+      <label className="flex items-center gap-2 text-sm">
+        จำนวน
+        <select
+          className="input w-auto [&>option]:bg-[#1b0f3a]"
+          value={drawCount}
+          onChange={(e) => setCount(Number(e.target.value))}
+          disabled={busy || !!respin}
+          aria-label="จำนวนคนที่สุ่มต่อครั้ง"
+        >
+          {Array.from({ length: maxCount }, (_, i) => (
+            <option key={i + 1} value={i + 1}>
+              {i + 1} คน
+            </option>
+          ))}
+        </select>
+      </label>
+    </>
+  );
   const shownPrize = phase === "full" ? result?.prize : prizeName;
 
   return (
@@ -487,48 +549,7 @@ export default function DrawPage() {
               </option>
             ))}
           </select>
-          {prizes.length > 0 && (
-            <select
-              className="input w-auto max-w-sm [&>option]:bg-[#1b0f3a]"
-              value={prizeSel === CUSTOM ? CUSTOM : (activePrize?.id ?? "")}
-              onChange={(e) => setPrizeSel(e.target.value)}
-              disabled={busy}
-              aria-label="ของรางวัล"
-            >
-              {allPrizesDone && <option value="">🎉 แจกครบทุกรางวัลแล้ว</option>}
-              {prizes.map((p) => (
-                <option key={p.id} value={p.id} disabled={left(p) <= 0}>
-                  🎁 {p.name} (เหลือ {Math.max(0, left(p))}/{p.quantity})
-                </option>
-              ))}
-              <option value={CUSTOM}>✏️ พิมพ์ชื่อของรางวัลเอง</option>
-            </select>
-          )}
-          {(prizes.length === 0 || prizeSel === CUSTOM) && (
-            <input
-              className="input max-w-xs"
-              placeholder="🎁 ของรางวัล (ไม่บังคับ)"
-              value={customPrize}
-              onChange={(e) => setCustomPrize(e.target.value)}
-              disabled={busy}
-            />
-          )}
-          <label className="flex items-center gap-2 text-sm">
-            จำนวน
-            <select
-              className="input w-auto [&>option]:bg-[#1b0f3a]"
-              value={drawCount}
-              onChange={(e) => setCount(Number(e.target.value))}
-              disabled={busy || !!respin}
-              aria-label="จำนวนคนที่สุ่มต่อครั้ง"
-            >
-              {Array.from({ length: maxCount }, (_, i) => (
-                <option key={i + 1} value={i + 1}>
-                  {i + 1} คน
-                </option>
-              ))}
-            </select>
-          </label>
+          {prizeControls}
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -557,6 +578,14 @@ export default function DrawPage() {
           ref={stageRef}
           className="relative flex min-h-[560px] min-w-0 flex-1 flex-col items-center justify-center overflow-hidden p-6 text-center [&:fullscreen]:bg-[#12082b]"
         >
+          {isFull && (phase === "idle" || phase === "full") && !respin && (
+            <div className="absolute left-4 top-4 z-20 flex flex-wrap items-center gap-2 text-left opacity-40 transition hover:opacity-100 focus-within:opacity-100">
+              {prizeControls}
+              <button className="btn-ghost text-sm" onClick={toggleFullscreen} title="ออกจากเต็มจอ">
+                ✕
+              </button>
+            </div>
+          )}
           {event && phase !== "full" && (
             <div className="absolute left-0 right-0 top-4 text-lg text-white/50 md:text-xl">{eventLabel(event)}</div>
           )}
