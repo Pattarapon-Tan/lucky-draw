@@ -190,6 +190,21 @@ export default function DrawPage() {
 
   const busy = phase === "spin" || phase === "nameLocked";
 
+  // กันกดซ้ำ (ดับเบิลคลิก / กดปุ่มอื่นระหว่างรอ API): ทำได้ทีละคำสั่งเท่านั้น
+  const actionLock = useRef(false);
+  const [pending, setPending] = useState(false);
+  const runOnce = useCallback(async (fn: () => Promise<unknown>) => {
+    if (actionLock.current) return;
+    actionLock.current = true;
+    setPending(true);
+    try {
+      await fn();
+    } finally {
+      actionLock.current = false;
+      setPending(false);
+    }
+  }, []);
+
   const drawOne = useCallback(async () => {
     if (activePrize) setPrizeSel(activePrize.id);
     setError("");
@@ -357,6 +372,8 @@ export default function DrawPage() {
     await (drawCount > 1 ? drawMany(drawCount) : drawOne());
   }, [busy, loaded, employees.length, allPrizesDone, drawCount, drawMany, drawOne]);
 
+  const startDraw = useCallback(() => runOnce(draw), [runOnce, draw]);
+
   const saveNoteOf = async (w: DrawResult) => {
     try {
       await api(`/api/winners/${w.id}`, { method: "PATCH", json: { note: notes[w.id]?.text ?? "" } });
@@ -426,17 +443,20 @@ export default function DrawPage() {
     }
   };
 
-  const forfeitAndRedraw = async () => {
-    if (!result) return;
-    try {
-      await api(`/api/winners/${result.id}`, { method: "PATCH", json: { status: "forfeited", note: note || undefined } });
-      await load();
-      setPhase("idle");
-      setTimeout(() => void drawRef.current(), 50);
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  };
+  const forfeitAndRedraw = () =>
+    runOnce(async () => {
+      if (!result) return;
+      try {
+        await api(`/api/winners/${result.id}`, { method: "PATCH", json: { status: "forfeited", note: note || undefined } });
+        await load();
+        setPhase("idle");
+      } catch (err) {
+        return setError((err as Error).message);
+      }
+      // รอให้หน้าอัปเดตสถานะก่อน แล้วสุ่มใหม่ (ยังถือล็อกไว้ จึงกดซ้ำไม่ได้)
+      await new Promise((r) => setTimeout(r, 50));
+      await drawRef.current();
+    });
   const drawRef = useRef(draw);
   useEffect(() => {
     drawRef.current = draw;
@@ -448,12 +468,12 @@ export default function DrawPage() {
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") return;
       if (e.code === "Space" || e.code === "Enter") {
         e.preventDefault();
-        void draw();
+        if (!e.repeat) void startDraw();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [draw]);
+  }, [startDraw]);
 
   const [isFull, setIsFull] = useState(false);
   useEffect(() => {
@@ -545,7 +565,7 @@ export default function DrawPage() {
                           : "bg-white/5 hover:bg-white/10"
                     }`}
                     onClick={() => setPrizeSel(p.id)}
-                    disabled={done || busy || !!respin}
+                    disabled={done || busy || !!respin || pending}
                     aria-pressed={active}
                     title={p.name}
                   >
@@ -664,7 +684,7 @@ export default function DrawPage() {
                       ? "🎉 แจกของรางวัลในงานนี้ครบแล้ว"
                       : `ผู้มีสิทธิ์ลุ้นรางวัล ${remaining.toLocaleString()} คน จากทั้งหมด ${employees.length.toLocaleString()} คน`}
                 </p>
-                <button className="btn-gold shine px-14 py-5 text-3xl" onClick={() => void draw()} disabled={!canDraw}>
+                <button className="btn-gold shine px-14 py-5 text-3xl" onClick={() => void startDraw()} disabled={!canDraw || pending}>
                   🎲 {drawCount > 1 ? `สุ่ม ${drawCount} คน` : "เริ่มสุ่ม"}
                 </button>
                 <p className="text-xs text-white/40">กด Spacebar เพื่อเริ่มสุ่มได้</p>
@@ -755,7 +775,7 @@ export default function DrawPage() {
                             <button className="btn-ghost whitespace-nowrap px-3 py-1 text-xs" onClick={() => void saveNoteOf(w)} disabled={!n || (!n.text.trim() && !n.saved) || respin?.index === i}>
                               {n?.saved ? "✓ บันทึกแล้ว" : "บันทึก"}
                             </button>
-                            <button className="btn-ghost whitespace-nowrap px-3 py-1 text-xs" onClick={() => void redrawOne(i)} disabled={!!respin}>
+                            <button className="btn-ghost whitespace-nowrap px-3 py-1 text-xs" onClick={() => void runOnce(() => redrawOne(i))} disabled={!!respin || pending}>
                               สละสิทธิ์ → สุ่มแทน
                             </button>
                           </div>
@@ -765,11 +785,11 @@ export default function DrawPage() {
                   })}
                 </div>
                 <div className="flex flex-wrap justify-center gap-3">
-                  <button className="btn-gold px-8 py-3 text-lg" onClick={() => void draw()} disabled={!canDraw || !!respin}>
+                  <button className="btn-gold px-8 py-3 text-lg" onClick={() => void startDraw()} disabled={!canDraw || !!respin || pending}>
                     🎲 สุ่มต่อ{drawCount > 1 ? ` ${drawCount} คน` : ""}
                     {activePrize && activePrize.id !== results[0].prize_id ? `: ${activePrize.name}` : ""}
                   </button>
-                  <button className="btn-ghost px-6 py-3" onClick={() => setPhase("idle")} disabled={!!respin}>
+                  <button className="btn-ghost px-6 py-3" onClick={() => setPhase("idle")} disabled={!!respin || pending}>
                     กลับหน้าแรก
                   </button>
                 </div>
@@ -855,13 +875,13 @@ export default function DrawPage() {
                   </div>
                 </div>
                 <div className="flex flex-wrap justify-center gap-3">
-                  <button className="btn-gold px-8 py-3 text-lg" onClick={() => void draw()} disabled={!canDraw}>
+                  <button className="btn-gold px-8 py-3 text-lg" onClick={() => void startDraw()} disabled={!canDraw || pending}>
                     🎲 สุ่มต่อ{activePrize && activePrize.id !== result.prize_id ? `: ${activePrize.name}` : ""}
                   </button>
-                  <button className="btn-ghost px-6 py-3" onClick={() => void forfeitAndRedraw()}>
+                  <button className="btn-ghost px-6 py-3" onClick={() => void forfeitAndRedraw()} disabled={pending}>
                     ไม่อยู่/สละสิทธิ์ → สุ่มใหม่
                   </button>
-                  <button className="btn-ghost px-6 py-3" onClick={() => setPhase("idle")}>
+                  <button className="btn-ghost px-6 py-3" onClick={() => setPhase("idle")} disabled={pending}>
                     กลับหน้าแรก
                   </button>
                 </div>
