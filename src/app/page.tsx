@@ -16,6 +16,10 @@ import { useStoredBool, useStoredString } from "@/lib/useStored";
 
 type Phase = "idle" | "spin" | "nameLocked" | "full";
 type DrawResult = Omit<Winner, "employee" | "event"> & { employee: Employee; remaining: number };
+type DrawResponse = DrawResult & { winners?: DrawResult[] };
+type MultiSlot = { text: string; key: number; locked: boolean; sub: string };
+const MAX_MULTI = 10;
+const STAGGER_MS = 700; // ระยะห่างการหยุดของแต่ละช่องเมื่อสุ่มหลายคน
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const CUSTOM = "__custom__";
@@ -30,13 +34,14 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
-/** วนรายการตามลำดับไปเรื่อย ๆ โดยข้ามค่า skip (ค่าจริงที่กำลังจะออก) */
-function cycler(list: string[]) {
+/** วนรายการตามลำดับไปเรื่อย ๆ โดยข้ามค่าที่ skip(v) เป็นจริง (ค่าจริงที่กำลังจะออก) */
+type Next = (skip?: (v: string) => boolean) => string;
+function cycler(list: string[]): Next {
   let i = 0;
-  return (skip?: string) => {
+  return (skip) => {
     for (let n = 0; n < list.length; n++) {
       const v = list[i++ % list.length];
-      if (v !== skip) return v;
+      if (!skip?.(v)) return v;
     }
     return "…"; // ทุกรายการตรงกับค่าจริง (เช่น มีแผนกเดียว)
   };
@@ -109,7 +114,25 @@ export default function DrawPage() {
 
   const alive = useRef(true);
   // ลำดับรายชื่อที่สลับแบบสุ่มครั้งแรกที่กดสุ่ม ใช้ต่อไปจนกว่าจะออกจากหน้านี้
-  const order = useRef<{ list: Employee[]; names: (skip?: string) => string; depts: (skip?: string) => string } | null>(null);
+  const order = useRef<{ list: Employee[]; names: Next; depts: Next } | null>(null);
+  const getOrder = useCallback(() => {
+    if (!order.current) {
+      const list = shuffle(employees);
+      order.current = {
+        list,
+        names: cycler(list.map((e) => e.name)),
+        depts: cycler([...new Set(list.map((e) => e.dept).filter(Boolean))]),
+      };
+    }
+    return order.current;
+  }, [employees]);
+
+  // สุ่มหลายคน
+  const [count, setCount] = useState(1);
+  const [multi, setMulti] = useState<MultiSlot[]>([]);
+  const [results, setResults] = useState<DrawResult[]>([]);
+  const [notes, setNotes] = useState<Record<string, { text: string; saved: boolean }>>({});
+  const [respin, setRespin] = useState<{ index: number; text: string; key: number } | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => setSoundEnabled(sound), [sound]);
@@ -169,11 +192,12 @@ export default function DrawPage() {
 
   const busy = phase === "spin" || phase === "nameLocked";
 
-  const draw = useCallback(async () => {
-    if (busy || !loaded || employees.length === 0 || allPrizesDone) return;
+  const drawOne = useCallback(async () => {
     if (activePrize) setPrizeSel(activePrize.id);
     setError("");
     setResult(null);
+    setMulti([]);
+    setResults([]);
     setNote("");
     setNoteSaved(false);
     setDeptLocked(false);
@@ -190,18 +214,10 @@ export default function DrawPage() {
       .then((r) => (st.res = r))
       .catch((e: Error) => (st.failed = e));
 
-    if (!order.current) {
-      const list = shuffle(employees);
-      order.current = {
-        list,
-        names: cycler(list.map((e) => e.name)),
-        depts: cycler([...new Set(list.map((e) => e.dept).filter(Boolean))]),
-      };
-    }
-    const ord = order.current;
+    const ord = getOrder();
     const finalDept = () => (st.res ? st.res.employee.dept || "-" : undefined);
     const finalName = () => st.res?.employee.name;
-    let sameDept: ((skip?: string) => string) | null = null;
+    let sameDept: Next | null = null;
 
     const stop = () => !alive.current || !!st.failed;
     const { deptSeconds, nameSeconds, slowItems, fastMs, slowMs } = settings;
@@ -213,7 +229,7 @@ export default function DrawPage() {
           setDeptText(v);
           setDeptKey((k) => k + 1);
         },
-        next: () => ord.depts(finalDept()),
+        next: () => ord.depts((v) => v === finalDept()),
         final: () => finalDept()!,
         ready: () => !!st.res && performance.now() - t0 >= deptSeconds * 1000 - slowMsTotal,
         stop,
@@ -236,7 +252,7 @@ export default function DrawPage() {
           setNameText(v);
           setNameKey((k) => k + 1);
         },
-        next: () => (sameDept ?? ord.names)(finalName()),
+        next: () => (sameDept ?? ord.names)((v) => v === finalName()),
         final: () => finalName()!,
         ready: () => !!st.res && !!st.deptDoneAt && performance.now() - st.deptDoneAt >= nameSeconds * 1000 - slowMsTotal,
         stop,
@@ -261,7 +277,145 @@ export default function DrawPage() {
     fanfare();
     celebrate();
     void load();
-  }, [busy, loaded, employees, allPrizesDone, activePrize, eventId, prizeName, excludeWinners, load, settings]);
+  }, [activePrize, eventId, prizeName, excludeWinners, load, settings, getOrder]);
+
+  /** สุ่มหลายคน: หมุนชื่อทุกช่องพร้อมกัน แล้วหยุดทีละช่อง */
+  const drawMany = useCallback(
+    async (n: number) => {
+      if (activePrize) setPrizeSel(activePrize.id);
+      setError("");
+      setResult(null);
+      setResults([]);
+      setNotes({});
+      setRespin(null);
+      setMulti(Array.from({ length: n }, () => ({ text: "", key: 0, locked: false, sub: "" })));
+      setPhase("spin");
+      spinStart();
+      startLoop();
+
+      const st: { res?: DrawResult[]; failed?: Error } = {};
+      void api<DrawResponse>("/api/draw", {
+        method: "POST",
+        json: { eventId: eventId || null, prizeId: activePrize?.id ?? null, prize: prizeName, excludeWinners, count: n },
+      })
+        .then((r) => (st.res = r.winners ?? [r]))
+        .catch((e: Error) => (st.failed = e));
+
+      const ord = getOrder();
+      const isWinner = (v: string) => !!st.res?.some((w) => w.employee.name === v);
+      const stop = () => !alive.current || !!st.failed;
+      const { nameSeconds, slowItems, fastMs, slowMs } = settings;
+      const slowMsTotal = slowDuration(slowItems, fastMs, slowMs);
+      const t0 = performance.now();
+      const locked: boolean[] = Array(n).fill(false);
+      const patch = (i: number, p: Partial<MultiSlot>) =>
+        setMulti((m) => m.map((x, j) => (j === i ? { ...x, ...p, key: p.text !== undefined ? x.key + 1 : x.key } : x)));
+
+      await Promise.all(
+        Array.from({ length: n }, (_, i) =>
+          reel({
+            show: (v) => patch(i, { text: v }),
+            next: () => ord.names(isWinner),
+            final: () => st.res![i].employee.name,
+            ready: () => !!st.res && performance.now() - t0 >= nameSeconds * 1000 + i * STAGGER_MS - slowMsTotal,
+            stop,
+            fastMs,
+            slowMs,
+            slowItems,
+            onStep: () => locked.indexOf(false) === i && tick("name"), // ติ๊กเฉพาะช่องที่กำลังจะหยุดถัดไป
+          }).then(() => {
+            if (stop() || !st.res) return;
+            locked[i] = true;
+            lock();
+            const e = st.res[i].employee;
+            patch(i, { locked: true, sub: `แผนก ${e.dept || "-"} | ${e.code || "-"}` });
+          }),
+        ),
+      );
+      stopLoop();
+      if (!alive.current) return;
+      if (st.failed || !st.res) {
+        setError(st.failed?.message ?? "สุ่มไม่สำเร็จ");
+        setMulti([]);
+        setPhase("idle");
+        return;
+      }
+      setPhase("nameLocked");
+      await sleep(1200);
+      setResults(st.res);
+      setPhase("full");
+      fanfare();
+      celebrate();
+      void load();
+    },
+    [activePrize, eventId, prizeName, excludeWinners, load, settings, getOrder],
+  );
+
+  const maxCount = Math.max(1, Math.min(MAX_MULTI, remaining, activePrize ? left(activePrize) : MAX_MULTI));
+  const drawCount = Math.min(count, maxCount);
+
+  const draw = useCallback(async () => {
+    if (busy || !loaded || employees.length === 0 || allPrizesDone) return;
+    await (drawCount > 1 ? drawMany(drawCount) : drawOne());
+  }, [busy, loaded, employees.length, allPrizesDone, drawCount, drawMany, drawOne]);
+
+  const saveNoteOf = async (w: DrawResult) => {
+    try {
+      await api(`/api/winners/${w.id}`, { method: "PATCH", json: { note: notes[w.id]?.text ?? "" } });
+      setNotes((n) => ({ ...n, [w.id]: { text: n[w.id]?.text ?? "", saved: true } }));
+      void load();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  /** สละสิทธิ์ 1 คนในการสุ่มหลายคน แล้วสุ่มแทนเฉพาะช่องนั้น */
+  const redrawOne = useCallback(async (i: number) => {
+    const w = results[i];
+    if (!w || respin) return;
+    setError("");
+    try {
+      await api(`/api/winners/${w.id}`, { method: "PATCH", json: { status: "forfeited", note: notes[w.id]?.text || undefined } });
+    } catch (err) {
+      return setError((err as Error).message);
+    }
+    setRespin({ index: i, text: "", key: 0 });
+    spinStart();
+    const st: { res?: DrawResult; failed?: Error } = {};
+    void api<DrawResult>("/api/draw", {
+      method: "POST",
+      json: { eventId: w.event_id, prizeId: w.prize_id, prize: w.prize, excludeWinners, count: 1 },
+    })
+      .then((r) => (st.res = r))
+      .catch((e: Error) => (st.failed = e));
+    const ord = getOrder();
+    const stop = () => !alive.current || !!st.failed;
+    const { nameSeconds, slowItems, fastMs, slowMs } = settings;
+    const t0 = performance.now();
+    await reel({
+      show: (v) => setRespin((r) => r && { ...r, text: v, key: r.key + 1 }),
+      next: () => ord.names((v) => v === st.res?.employee.name),
+      final: () => st.res!.employee.name,
+      ready: () => !!st.res && performance.now() - t0 >= nameSeconds * 1000 - slowDuration(slowItems, fastMs, slowMs),
+      stop,
+      fastMs,
+      slowMs,
+      slowItems,
+      onStep: () => tick("name"),
+    });
+    if (!alive.current) return;
+    setRespin(null);
+    if (st.failed || !st.res) {
+      setError(st.failed?.message ?? "สุ่มไม่สำเร็จ");
+      void load();
+      return;
+    }
+    const res = st.res;
+    lock();
+    burst();
+    setResults((rs) => rs.map((x, j) => (j === i ? res : x)));
+    void load();
+  }, [results, respin, notes, excludeWinners, getOrder, settings, load]);
 
   const saveNote = async () => {
     if (!result) return;
@@ -359,6 +513,22 @@ export default function DrawPage() {
               disabled={busy}
             />
           )}
+          <label className="flex items-center gap-2 text-sm">
+            จำนวน
+            <select
+              className="input w-auto [&>option]:bg-[#1b0f3a]"
+              value={drawCount}
+              onChange={(e) => setCount(Number(e.target.value))}
+              disabled={busy || !!respin}
+              aria-label="จำนวนคนที่สุ่มต่อครั้ง"
+            >
+              {Array.from({ length: maxCount }, (_, i) => (
+                <option key={i + 1} value={i + 1}>
+                  {i + 1} คน
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -425,13 +595,126 @@ export default function DrawPage() {
                       : `ผู้มีสิทธิ์ลุ้นรางวัล ${remaining.toLocaleString()} คน จากทั้งหมด ${employees.length.toLocaleString()} คน`}
                 </p>
                 <button className="btn-gold shine px-14 py-5 text-3xl" onClick={() => void draw()} disabled={!canDraw}>
-                  🎲 เริ่มสุ่ม
+                  🎲 {drawCount > 1 ? `สุ่ม ${drawCount} คน` : "เริ่มสุ่ม"}
                 </button>
                 <p className="text-xs text-white/40">กด Spacebar เพื่อเริ่มสุ่มได้</p>
               </motion.div>
             )}
 
-            {(phase === "spin" || phase === "nameLocked") && (
+            {(phase === "spin" || phase === "nameLocked") && multi.length > 0 && (
+              <motion.div
+                key="multi"
+                className="flex w-full flex-col items-center gap-4"
+                initial={{ opacity: 0, y: 30 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+              >
+                {shownPrize && (
+                  <div className="text-2xl text-white/70 md:text-3xl">
+                    🎁 ลุ้นรางวัล: {shownPrize} × {multi.length}
+                  </div>
+                )}
+                <div className={`grid w-full gap-x-12 gap-y-2 ${multi.length > 5 ? "md:grid-cols-2" : "max-w-6xl"}`}>
+                  {multi.map((m, i) => (
+                    <div key={i} className="flex min-w-0 items-center gap-4 text-left">
+                      <span className={`w-12 shrink-0 text-right text-3xl font-bold ${m.locked ? "text-gold-300" : "text-white/30"}`}>{i + 1}</span>
+                      <div className="min-w-0 flex-1">
+                        <SlotText
+                          value={m.text}
+                          spinKey={m.locked ? -1 : m.key}
+                          locked={m.locked}
+                          className={`${multiSize(multi.length)} font-extrabold leading-[1.3]`}
+                        />
+                        <div className="h-7 truncate text-lg text-white/60">{m.sub}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+
+            {phase === "full" && results.length > 0 && (
+              <motion.div
+                key="multi-full"
+                className="relative flex w-full flex-col items-center gap-3"
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ type: "spring", stiffness: 160, damping: 16 }}
+              >
+                <div className="rays pointer-events-none absolute left-1/2 top-1/2 -z-10 size-[140vmin] -translate-x-1/2 -translate-y-1/2" />
+                <div className="text-3xl text-white/80 md:text-4xl">🎉 ขอแสดงความยินดี 🎉</div>
+                {results[0].prize && (
+                  <div className="text-2xl font-semibold text-pink-300 drop-shadow-[0_0_20px_rgba(244,114,182,0.6)] md:text-4xl">
+                    🏆 {results[0].prize} × {results.length}
+                  </div>
+                )}
+                <div className={`grid w-full gap-x-12 gap-y-3 py-2 ${results.length > 5 ? "md:grid-cols-2" : "max-w-6xl"}`}>
+                  {results.map((w, i) => {
+                    const n = notes[w.id];
+                    return (
+                      <motion.div
+                        key={w.id}
+                        className="flex min-w-0 items-start gap-4 text-left"
+                        initial={{ opacity: 0, y: 20 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: 0.15 + i * 0.08 }}
+                      >
+                        <span className="w-12 shrink-0 text-right text-3xl font-bold leading-[1.3] text-gold-300">{i + 1}</span>
+                        <div className="min-w-0 flex-1">
+                          {respin?.index === i ? (
+                            <SlotText value={respin.text} spinKey={respin.key} locked={false} className={`${multiSize(results.length)} font-extrabold leading-[1.3]`} />
+                          ) : (
+                            <div
+                              title={w.employee.name}
+                              className={`${multiSize(results.length)} truncate px-[0.1em] font-extrabold leading-[1.3] text-gold drop-shadow-[0_0_20px_rgba(252,217,106,0.45)]`}
+                            >
+                              {w.employee.name}
+                            </div>
+                          )}
+                          <div className="truncate text-lg text-white/70">
+                            {respin?.index === i ? (
+                              <span className="text-white/45">กำลังสุ่มแทน...</span>
+                            ) : (
+                              <>
+                                แผนก {w.employee.dept || "-"} | {w.employee.code || "-"}
+                                {w.employee.name_en && <span className="text-white/45"> · {w.employee.name_en}</span>}
+                              </>
+                            )}
+                          </div>
+                          <div className="mt-1 flex items-center gap-2">
+                            <input
+                              className="min-w-0 flex-1 border-b border-white/20 bg-transparent px-1 py-1 text-sm outline-none placeholder:text-white/35 focus:border-gold-400"
+                              placeholder="📝 หมายเหตุ"
+                              value={n?.text ?? ""}
+                              onChange={(e) => setNotes((x) => ({ ...x, [w.id]: { text: e.target.value, saved: false } }))}
+                              onKeyDown={(e) => e.key === "Enter" && void saveNoteOf(w)}
+                              disabled={respin?.index === i}
+                            />
+                            <button className="btn-ghost whitespace-nowrap px-3 py-1 text-xs" onClick={() => void saveNoteOf(w)} disabled={!n || (!n.text.trim() && !n.saved) || respin?.index === i}>
+                              {n?.saved ? "✓ บันทึกแล้ว" : "บันทึก"}
+                            </button>
+                            <button className="btn-ghost whitespace-nowrap px-3 py-1 text-xs" onClick={() => void redrawOne(i)} disabled={!!respin}>
+                              สละสิทธิ์ → สุ่มแทน
+                            </button>
+                          </div>
+                        </div>
+                      </motion.div>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap justify-center gap-3">
+                  <button className="btn-gold px-8 py-3 text-lg" onClick={() => void draw()} disabled={!canDraw || !!respin}>
+                    🎲 สุ่มต่อ{drawCount > 1 ? ` ${drawCount} คน` : ""}
+                    {activePrize && activePrize.id !== results[0].prize_id ? `: ${activePrize.name}` : ""}
+                  </button>
+                  <button className="btn-ghost px-6 py-3" onClick={() => setPhase("idle")} disabled={!!respin}>
+                    กลับหน้าแรก
+                  </button>
+                </div>
+              </motion.div>
+            )}
+
+            {(phase === "spin" || phase === "nameLocked") && multi.length === 0 && (
               <motion.div
                 key="reels"
                 className="flex w-full flex-col items-center gap-6"
@@ -584,6 +867,10 @@ export default function DrawPage() {
     </div>
   );
 }
+
+/** ขนาดตัวอักษรชื่อเมื่อสุ่มหลายคน */
+const multiSize = (n: number) =>
+  n <= 3 ? "text-[clamp(2.5rem,min(6vw,9vh),6rem)]" : n <= 5 ? "text-[clamp(2rem,min(4.5vw,7vh),4.5rem)]" : "text-[clamp(1.6rem,min(2.8vw,5.5vh),3.4rem)]";
 
 function Reel({ label, value, spinKey, locked, size }: { label: string; value: string; spinKey: number; locked: boolean; size: string }) {
   return (
