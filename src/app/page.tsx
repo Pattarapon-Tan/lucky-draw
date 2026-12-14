@@ -621,6 +621,7 @@ export default function DrawPage() {
         {/* เวที */}
         <div
           ref={stageRef}
+          data-fit-box
           className="relative flex min-h-[560px] min-w-0 flex-1 flex-col items-center justify-center overflow-hidden p-6 text-center [&:fullscreen]:bg-[#12082b]"
         >
           {isFull && (phase === "idle" || phase === "full") && !respin && (
@@ -678,6 +679,7 @@ export default function DrawPage() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.9 }}
               >
+                <Fit className="flex w-full flex-col items-center gap-4">
                 {shownPrize && <PrizeBanner label="🎁 ลุ้นรางวัล" name={shownPrize} count={multi.length} small />}
                 <div className={`grid w-full gap-x-12 gap-y-2 ${multi.length > 3 ? "md:grid-cols-2" : "max-w-6xl"}`}>
                   {multi.map((m, i) => (
@@ -695,6 +697,7 @@ export default function DrawPage() {
                     </div>
                   ))}
                 </div>
+                </Fit>
               </motion.div>
             )}
 
@@ -707,9 +710,10 @@ export default function DrawPage() {
                 transition={{ type: "spring", stiffness: 160, damping: 16 }}
               >
                 <div className="rays pointer-events-none absolute left-1/2 top-1/2 -z-10 size-[140vmin] -translate-x-1/2 -translate-y-1/2" />
-                <div className="text-3xl text-white/80 md:text-4xl">🎉 ขอแสดงความยินดี 🎉</div>
-                {results[0].prize && <PrizeBanner label="🏆 ได้รับรางวัล" name={results[0].prize} count={results.length} small />}
-                <div className={`grid w-full gap-x-12 gap-y-3 py-2 ${results.length > 3 ? "md:grid-cols-2" : "max-w-6xl"}`}>
+                <Fit className="flex w-full flex-col items-center gap-2">
+                  <div className={`text-white/80 ${results.length > 6 ? "text-2xl md:text-3xl" : "text-3xl md:text-4xl"}`}>🎉 ขอแสดงความยินดี 🎉</div>
+                  {results[0].prize && <PrizeBanner label="🏆 ได้รับรางวัล" name={results[0].prize} count={results.length} small />}
+                <div className={`grid w-full gap-x-12 py-1 ${results.length > 6 ? "gap-y-1.5" : "gap-y-3"} ${results.length > 3 ? "md:grid-cols-2" : "max-w-6xl"}`}>
                   {results.map((w, i) => {
                     const n = notes[w.id];
                     return (
@@ -739,9 +743,9 @@ export default function DrawPage() {
                               <WinnerMeta w={w} n={results.length} />
                             )}
                           </div>
-                          <div className="mt-1 flex items-center gap-2">
+                          <div className={`flex items-center gap-2 ${results.length > 6 ? "" : "mt-1"}`}>
                             <input
-                              className="min-w-0 flex-1 border-b border-white/20 bg-transparent px-1 py-1 text-sm outline-none placeholder:text-white/35 focus:border-gold-400"
+                              className="min-w-0 flex-1 border-b border-white/20 bg-transparent px-1 py-0.5 text-sm outline-none placeholder:text-white/35 focus:border-gold-400"
                               placeholder="📝 หมายเหตุ"
                               value={n?.text ?? ""}
                               onChange={(e) => setNotes((x) => ({ ...x, [w.id]: { text: e.target.value, saved: false } }))}
@@ -769,6 +773,7 @@ export default function DrawPage() {
                     กลับหน้าแรก
                   </button>
                 </div>
+                </Fit>
               </motion.div>
             )}
 
@@ -932,14 +937,38 @@ const rowsOf = (n: number) => (n > 3 ? Math.ceil(n / 2) : n); // เกิน 3 
 const metaSize = (n: number) =>
   rowsOf(n) <= 3 ? "min-h-[2.6rem] text-[clamp(1.4rem,min(2.6vw,4vh),2.4rem)]" : rowsOf(n) <= 4 ? "min-h-[2.2rem] text-[clamp(1.2rem,min(2.1vw,3.4vh),2rem)]" : "min-h-[1.9rem] text-[clamp(1rem,min(1.6vw,2.8vh),1.6rem)]";
 
+/** ย่อเนื้อหาให้พอดีความสูงเวที (เช่น สุ่ม 10 คนบนจอเตี้ย) */
+function Fit({ className, children }: { className?: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const el = ref.current;
+    const box = el?.closest<HTMLElement>("[data-fit-box]");
+    if (!el || !box) return;
+    const ro = new ResizeObserver(() => {
+      const cs = getComputedStyle(box);
+      const avail = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      setScale(Math.min(1, avail / el.offsetHeight));
+    });
+    ro.observe(el);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className={`transition-transform duration-300 ${className ?? ""}`} style={scale < 1 ? { transform: `scale(${scale})` } : undefined}>
+      {children}
+    </div>
+  );
+}
+
 /** ชื่อของรางวัลตัวใหญ่ ชัด ๆ (ตอนหมุนและตอนประกาศ) */
 function PrizeBanner({ label, name, count = 1, code, small }: { label: string; name: string; count?: number; code?: string | null; small?: boolean }) {
   return (
-    <div className="flex max-w-full flex-col items-center gap-1">
-      <span className="text-lg tracking-wide text-white/60 md:text-2xl">{label}</span>
+    <div className="flex max-w-full flex-col items-center">
+      <span className="text-base tracking-wide text-white/60 md:text-xl">{label}</span>
       <div
-        className={`max-w-full break-words rounded-3xl border-2 border-pink-300/40 bg-pink-500/20 px-[0.6em] py-[0.05em] text-center font-extrabold leading-[1.4] text-white shadow-[0_0_40px_rgba(244,114,182,0.35)] [text-shadow:0_2px_12px_rgba(0,0,0,0.6)] ${
-          small ? "text-[clamp(2rem,min(4.2vw,6.5vh),4.5rem)]" : "text-[clamp(2.5rem,min(5.5vw,9vh),6.5rem)]"
+        className={`max-w-full break-words px-[0.2em] text-center font-extrabold leading-[1.35] text-white [text-shadow:0_0_28px_rgba(244,114,182,0.85),0_2px_10px_rgba(0,0,0,0.7)] ${
+          small ? "text-[clamp(1.8rem,min(4vw,6vh),4.5rem)]" : "text-[clamp(2.5rem,min(5.5vw,9vh),6.5rem)]"
         }`}
       >
         {name}
