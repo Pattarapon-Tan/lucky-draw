@@ -155,7 +155,7 @@ export default function EmployeesPage() {
 
       <div className="flex flex-wrap gap-3">
         <input className="input max-w-sm" placeholder="🔍 ค้นหาชื่อ / รหัส / แผนก" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select className="input max-w-xs [&>option]:bg-[#1b0f3a]" value={dept} onChange={(e) => setDept(e.target.value)}>
+        <select className="input max-w-xs [&>option]:bg-panel" value={dept} onChange={(e) => setDept(e.target.value)}>
           <option value="">ทุกแผนก ({depts.length})</option>
           {depts.map((d) => (
             <option key={d} value={d}>
@@ -166,7 +166,7 @@ export default function EmployeesPage() {
         {(q || dept) && <span className="self-center text-sm text-white/50">พบ {filtered.length} คน</span>}
       </div>
 
-      {error && <div className="rounded-xl bg-rose-600/80 px-4 py-3">{error}</div>}
+      {error && <div className="rounded-xl bg-rose-600/80 px-4 py-3 text-snow">{error}</div>}
 
       <div className="glass overflow-x-auto rounded-2xl">
         <table className="w-full text-left text-sm">
@@ -265,7 +265,7 @@ export default function EmployeesPage() {
               ))}
               <div className="max-h-64 overflow-auto rounded-xl bg-black/20">
                 <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 bg-[#1b0f3a] text-white/60">
+                  <thead className="sticky top-0 bg-panel text-white/60">
                     <tr>
                       <th className="px-3 py-2">No.</th>
                       <th className="px-3 py-2">Dept.</th>

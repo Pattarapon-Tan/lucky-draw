@@ -16,7 +16,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="th" className={`${kanit.variable} h-full antialiased`}>
+    <html lang="th" className={`${kanit.variable} h-full antialiased`} suppressHydrationWarning>
+      <head>
+        {/* ตั้งธีมก่อนวาดหน้า กันหน้ากะพริบสลับสี */}
+        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("ld_theme")==="light")document.documentElement.dataset.theme="light"}catch(e){}` }} />
+      </head>
       <body className="min-h-full flex flex-col">
         <div className="bg-orbs" aria-hidden>
           <span />

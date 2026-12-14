@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useStoredString } from "@/lib/useStored";
 
 const links = [
   { href: "/", label: "🎁 ห้องสุ่มรางวัล" },
@@ -15,6 +16,13 @@ const links = [
 
 export default function Nav() {
   const path = usePathname();
+  const [theme, setTheme] = useStoredString("ld_theme", "dark");
+  const toggleTheme = () => {
+    const next = theme === "light" ? "dark" : "light";
+    setTheme(next);
+    if (next === "light") document.documentElement.dataset.theme = "light";
+    else delete document.documentElement.dataset.theme;
+  };
   if (path === "/login") return null;
   return (
     <nav className="relative z-20 flex flex-wrap items-center gap-2 px-4 py-3 print:hidden">
@@ -36,6 +44,13 @@ export default function Nav() {
           {l.label}
         </Link>
       ))}
+      <button
+        className="ml-auto rounded-full px-4 py-1.5 text-sm text-white/70 transition hover:bg-white/10"
+        onClick={toggleTheme}
+        title="สลับธีมสี"
+      >
+        {theme === "light" ? "🌙 ธีมมืด" : "☀️ ธีมสว่าง"}
+      </button>
     </nav>
   );
 }

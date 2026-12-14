@@ -164,7 +164,7 @@ export default function PrizesPage() {
           ＋ สร้างงาน
         </button>
       </div>
-      {error && <div className="rounded-xl bg-rose-600/80 px-4 py-3">{error}</div>}
+      {error && <div className="rounded-xl bg-rose-600/80 px-4 py-3 text-snow">{error}</div>}
 
       <div className="flex flex-col gap-4 md:flex-row">
         {/* รายการงาน */}
@@ -369,7 +369,7 @@ export default function PrizesPage() {
             </details>
             <div className="max-h-[45vh] overflow-auto rounded-xl bg-black/20">
               <table className="w-full text-left">
-                <thead className="sticky top-0 bg-[#1b0f3a] text-white/60">
+                <thead className="sticky top-0 bg-panel text-white/60">
                   <tr>
                     <th className="w-12 px-3 py-2">ชิ้นที่</th>
                     <th className="px-3 py-2">รหัส</th>

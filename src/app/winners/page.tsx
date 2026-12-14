@@ -104,7 +104,7 @@ export default function WinnersPage() {
             (ได้รับรางวัล {won} · สละสิทธิ์ {shown.length - won})
           </span>
         </h1>
-        <select className="input w-auto [&>option]:bg-[#1b0f3a]" value={filter} onChange={(e) => setFilter(e.target.value)}>
+        <select className="input w-auto [&>option]:bg-panel" value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="">ทุกงาน</option>
           {events.map((e) => (
             <option key={e.id} value={e.id}>
@@ -120,7 +120,7 @@ export default function WinnersPage() {
           ล้างผล
         </button>
       </div>
-      {error && <div className="rounded-xl bg-rose-600/80 px-4 py-3">{error}</div>}
+      {error && <div className="rounded-xl bg-rose-600/80 px-4 py-3 text-snow">{error}</div>}
       <div className="glass overflow-x-auto rounded-2xl">
         <table className="w-full text-left text-sm">
           <thead className="bg-white/5 text-white/60">

@@ -5,10 +5,10 @@ import { api } from "@/lib/api";
 import { eventLabel } from "@/lib/date";
 import type { DrawEvent, Employee, Winner } from "@/lib/types";
 
-// สีแท่ง (ผ่าน validate_palette.js บนพื้นเข้ม #21183a) — กราฟละ 1 ชุดข้อมูล จึงไม่ต้องมี legend
-const C_DEPT = "#d28e05";
-const C_PRIZE = "#00a888";
-const C_SPONSOR = "#338ced";
+// สีแท่งตามธีม (--viz-* ใน globals.css) — กราฟละ 1 ชุดข้อมูล จึงไม่ต้องมี legend
+const C_DEPT = "var(--viz-1)";
+const C_PRIZE = "var(--viz-2)";
+const C_SPONSOR = "var(--viz-3)";
 const NO_DEPT = "ไม่ระบุแผนก";
 const ALL = "__all__";
 
@@ -39,7 +39,7 @@ function Bars({ rows, color, empty }: { rows: Row[]; color: string; empty: strin
             {r.text}
             {r.sub && <span className="ml-1.5 text-xs text-white/50">{r.sub}</span>}
           </span>
-          <div className="pointer-events-none invisible absolute bottom-full left-1/3 z-30 mb-1 max-w-[22rem] rounded-xl border border-white/15 bg-[#1b0f3a]/95 px-3 py-2 text-xs shadow-xl group-hover:visible group-focus-visible:visible">
+          <div className="pointer-events-none invisible absolute bottom-full left-1/3 z-30 mb-1 max-w-[22rem] rounded-xl border border-white/15 bg-panel/95 px-3 py-2 text-xs shadow-xl group-hover:visible group-focus-visible:visible">
             <div className="mb-1 font-semibold">{r.label}</div>
             {r.tip.map((t, i) => (
               <div key={i} className="text-white/70">
@@ -199,7 +199,7 @@ export default function DashboardPage() {
     <div className="relative z-10 flex w-full flex-col gap-4 px-4 pb-8">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-2xl font-bold">📊 Dashboard</h1>
-        <select className="input w-auto [&>option]:bg-[#1b0f3a]" value={eventId} onChange={(e) => setPick(e.target.value)}>
+        <select className="input w-auto [&>option]:bg-panel" value={eventId} onChange={(e) => setPick(e.target.value)}>
           {events.map((e) => (
             <option key={e.id} value={e.id}>
               {eventLabel(e)}
@@ -211,7 +211,7 @@ export default function DashboardPage() {
           🔄 รีเฟรช
         </button>
       </div>
-      {error && <div className="rounded-xl bg-rose-600/80 px-4 py-3">{error}</div>}
+      {error && <div className="rounded-xl bg-rose-600/80 px-4 py-3 text-snow">{error}</div>}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Stat label="ผู้ได้รับรางวัล" value={data.won.length} sub={`${pct(data.won.length, headTotal)}% ของพนักงาน ${headTotal} คน`} />

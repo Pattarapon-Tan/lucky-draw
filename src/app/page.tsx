@@ -475,7 +475,7 @@ export default function DrawPage() {
     <>
       {withSelect && prizes.length > 0 && (
         <select
-          className="input w-auto max-w-sm [&>option]:bg-[#1b0f3a]"
+          className="input w-auto max-w-sm [&>option]:bg-panel"
           value={prizeSel === CUSTOM ? CUSTOM : (activePrize?.id ?? "")}
           onChange={(e) => setPrizeSel(e.target.value)}
           disabled={busy}
@@ -502,7 +502,7 @@ export default function DrawPage() {
       <label className="flex items-center gap-2 text-sm">
         จำนวน
         <select
-          className="input w-auto [&>option]:bg-[#1b0f3a]"
+          className="input w-auto [&>option]:bg-panel"
           value={drawCount}
           onChange={(e) => setCount(Number(e.target.value))}
           disabled={busy || !!respin}
@@ -578,7 +578,7 @@ export default function DrawPage() {
         {/* แถบตั้งค่า */}
         <div className="glass flex flex-wrap items-center gap-3 rounded-2xl p-3">
           <select
-            className="input w-auto max-w-xs [&>option]:bg-[#1b0f3a]"
+            className="input w-auto max-w-xs [&>option]:bg-panel"
             value={eventId}
             onChange={(e) => {
               setEventId(e.target.value);
@@ -622,7 +622,7 @@ export default function DrawPage() {
         <div
           ref={stageRef}
           data-fit-box
-          className="relative flex min-h-[560px] min-w-0 flex-1 flex-col items-center justify-center overflow-hidden p-6 text-center [&:fullscreen]:bg-[#12082b]"
+          className="relative flex min-h-[560px] min-w-0 flex-1 flex-col items-center justify-center overflow-hidden p-6 text-center [&:fullscreen]:bg-page"
         >
           {isFull && (phase === "idle" || phase === "full") && !respin && (
             <div className="absolute left-4 top-4 z-20 flex flex-wrap items-center gap-2 text-left opacity-40 transition hover:opacity-100 focus-within:opacity-100">
@@ -967,7 +967,7 @@ function PrizeBanner({ label, name, count = 1, code, small }: { label: string; n
     <div className="flex max-w-full flex-col items-center">
       <span className="text-base tracking-wide text-white/60 md:text-xl">{label}</span>
       <div
-        className={`max-w-full break-words px-[0.2em] text-center font-extrabold leading-[1.35] text-white [text-shadow:0_0_28px_rgba(244,114,182,0.85),0_2px_10px_rgba(0,0,0,0.7)] ${
+        className={`max-w-full break-words px-[0.2em] text-center font-extrabold leading-[1.35] text-white [text-shadow:var(--prize-shadow)] ${
           small ? "text-[clamp(1.8rem,min(4vw,6vh),4.5rem)]" : "text-[clamp(2.5rem,min(5.5vw,9vh),6.5rem)]"
         }`}
       >

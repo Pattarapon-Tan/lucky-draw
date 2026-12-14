@@ -2,20 +2,74 @@
 
 @theme inline {
   --font-sans: var(--font-kanit), system-ui, sans-serif;
+}
+
+/* สีที่เปลี่ยนตามธีม (ไม่ inline เพื่อให้ override ด้วยตัวแปรได้) */
+@theme {
   --color-gold-200: #fdeaa8;
   --color-gold-300: #fcd96a;
   --color-gold-400: #f6c33b;
   --color-gold-500: #e5a50a;
+  --color-panel: #1b0f3a;
+  --color-page: #12082b;
+  --color-snow: #ffffff;
 }
 
 :root {
   color-scheme: dark;
   /* สีพื้นสำรอง: ถ้าเบราว์เซอร์วาดไม่ทันจะเห็นเป็นม่วงเข้มแทนจอดำ */
-  background-color: #12082b;
+  background-color: var(--color-page);
+  --ink: #f4efff;
+  --glass-bg: rgba(255, 255, 255, 0.06);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-shadow: none;
+  --gold-text: linear-gradient(180deg, #fff6d0 0%, #fcd96a 40%, #e5a50a 75%, #fff0b3 100%);
+  --prize-shadow: 0 0 28px rgba(244, 114, 182, 0.85), 0 2px 10px rgba(0, 0, 0, 0.7);
+  --page-bg: radial-gradient(ellipse at top, #2a1458 0%, #12082b 45%, #07030f 100%);
+  --orb-opacity: 0.45;
+  --rays: rgba(252, 217, 106, 0.18);
+  /* สีกราฟ Dashboard (ผ่าน validate_palette.js) */
+  --viz-1: #d28e05;
+  --viz-2: #00a888;
+  --viz-3: #338ced;
+}
+
+/* ธีมสีขาว: กลับสี "ขาว" ของ Tailwind เป็นหมึกเข้ม ข้อความ/เส้น/พื้นโปร่งทั้งหมดจึงสลับตามเอง
+   และเปลี่ยนสีอ่อน (100–300) ที่ใช้เป็นตัวอักษรให้เข้มขึ้นเพื่อให้อ่านบนพื้นขาวได้ */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-white: #1e1433;
+  --color-black: #7a68a6;
+  --color-panel: #ffffff;
+  --color-page: #f6f2fd;
+  --color-gold-200: #a16207;
+  --color-gold-300: #b45309;
+  --color-pink-100: #9d174d;
+  --color-pink-200: #be185d;
+  --color-pink-300: #db2777;
+  --color-sky-100: #0c4a6e;
+  --color-sky-200: #075985;
+  --color-emerald-200: #047857;
+  --color-emerald-300: #059669;
+  --color-amber-200: #b45309;
+  --color-rose-200: #be123c;
+  --color-rose-300: #e11d48;
+  --ink: #1e1433;
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-border: rgba(60, 30, 120, 0.12);
+  --glass-shadow: 0 4px 24px rgba(60, 30, 120, 0.08);
+  --gold-text: linear-gradient(180deg, #e9a90c 0%, #c47d06 40%, #92400e 80%, #b8730a 100%);
+  --prize-shadow: 0 0 22px rgba(244, 114, 182, 0.45);
+  --page-bg: radial-gradient(ellipse at top, #ffffff 0%, #f6f2fd 45%, #e9e0fa 100%);
+  --orb-opacity: 0.22;
+  --rays: rgba(234, 179, 8, 0.22);
+  --viz-1: #f2a600;
+  --viz-2: #00b894;
+  --viz-3: #257de0;
 }
 
 body {
-  color: #f4efff;
+  color: var(--ink);
   font-family: var(--font-sans);
 }
 
@@ -27,7 +81,7 @@ body {
   pointer-events: none;
   z-index: 0;
   /* พื้นหลังอยู่ในชั้น fixed นี้แทน background-attachment: fixed ที่ทำให้ Chrome กะพริบ */
-  background: radial-gradient(ellipse at top, #2a1458 0%, #12082b 45%, #07030f 100%);
+  background: var(--page-bg);
 }
 .bg-orbs span {
   position: absolute;
@@ -36,26 +90,27 @@ body {
   border-radius: 9999px;
   /* ขอบฟุ้งด้วย gradient แทน filter: blur ขนาดใหญ่ซึ่งกินหน่วยความจำ GPU มาก */
   background: radial-gradient(circle, var(--c) 0%, transparent 70%);
-  opacity: 0.45;
+  opacity: var(--orb-opacity);
   will-change: transform;
   animation: float 22s ease-in-out infinite alternate;
 }
 .bg-orbs span:nth-child(1) { --c: #7c3aed; top: -10vmax; left: -10vmax; }
 .bg-orbs span:nth-child(2) { --c: #db2777; bottom: -15vmax; right: -10vmax; animation-delay: -7s; }
-.bg-orbs span:nth-child(3) { --c: #f59e0b; top: 30%; left: 45%; width: 25vmax; height: 25vmax; opacity: 0.25; animation-delay: -14s; }
+.bg-orbs span:nth-child(3) { --c: #f59e0b; top: 30%; left: 45%; width: 25vmax; height: 25vmax; opacity: calc(var(--orb-opacity) * 0.55); animation-delay: -14s; }
 @keyframes float {
   0% { transform: translate(0, 0) scale(1); }
   100% { transform: translate(6vmax, 4vmax) scale(1.15); }
 }
 
 @utility glass {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
   backdrop-filter: blur(14px);
 }
 
 .text-gold {
-  background: linear-gradient(180deg, #fff6d0 0%, #fcd96a 40%, #e5a50a 75%, #fff0b3 100%);
+  background: var(--gold-text);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -79,7 +134,7 @@ body {
 
 /* แสงหมุนด้านหลังการ์ดผู้โชคดี */
 .rays {
-  background: repeating-conic-gradient(from 0deg, rgba(252, 217, 106, 0.18) 0deg 8deg, transparent 8deg 22deg);
+  background: repeating-conic-gradient(from 0deg, var(--rays) 0deg 8deg, transparent 8deg 22deg);
   mask-image: radial-gradient(circle, black 20%, transparent 65%);
   animation: spin 30s linear infinite;
 }
@@ -91,13 +146,13 @@ body {
   @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 font-medium transition active:scale-95 disabled:opacity-40 disabled:pointer-events-none;
 }
 @utility btn-gold {
-  @apply btn text-[#2a1458] bg-gradient-to-b from-gold-200 via-gold-400 to-gold-500 shadow-[0_0_30px_rgba(246,195,59,0.35)] hover:brightness-110;
+  @apply btn text-[#2a1458] bg-gradient-to-b from-[#fdeaa8] via-[#f6c33b] to-[#e5a50a] shadow-[0_0_30px_rgba(246,195,59,0.35)] hover:brightness-110;
 }
 @utility btn-ghost {
   @apply btn glass hover:bg-white/15;
 }
 @utility btn-danger {
-  @apply btn bg-rose-600/80 hover:bg-rose-500;
+  @apply btn bg-rose-600/80 text-snow hover:bg-rose-500;
 }
 @utility input {
   @apply w-full rounded-xl glass px-3 py-2 outline-none focus:ring-2 focus:ring-gold-400/70 placeholder:text-white/40;

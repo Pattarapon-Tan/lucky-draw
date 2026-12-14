@@ -95,7 +95,7 @@ export default function SoundsPage() {
   return (
     <div className="relative z-10 flex w-full flex-col gap-6 px-4 pb-8">
       <h1 className="text-2xl font-bold">🔊 เสียง</h1>
-      {error && <div className="rounded-xl bg-rose-600/80 px-4 py-3">{error}</div>}
+      {error && <div className="rounded-xl bg-rose-600/80 px-4 py-3 text-snow">{error}</div>}
 
       <section className="glass flex flex-col gap-3 rounded-2xl p-4">
         <h2 className="text-lg font-semibold">
@@ -126,7 +126,7 @@ export default function SoundsPage() {
                     <td className="px-3 py-2">
                       <select
                         aria-label={`เสียง ${slot.label}`}
-                        className="input w-auto min-w-[200px] [&_optgroup]:bg-[#1b0f3a] [&_option]:bg-[#1b0f3a]"
+                        className="input w-auto min-w-[200px] [&_optgroup]:bg-panel [&_option]:bg-panel"
                         value={c.source}
                         onChange={(e) => setSlot(slot.key, { source: e.target.value })}
                       >
