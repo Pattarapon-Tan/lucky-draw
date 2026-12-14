@@ -74,6 +74,7 @@ export default function WinnersPage() {
         eventLabel(w.event),
         w.prize,
         w.prize_code,
+        w.prize_sponsor,
         w.employee?.dept,
         w.employee?.code,
         w.employee?.name,
@@ -85,7 +86,7 @@ export default function WinnersPage() {
         .map(esc)
         .join(","),
     );
-    const csv = ["ลำดับ,งาน,ของรางวัล,รหัสรางวัล,แผนก,รหัสพนักงาน,ชื่อพนักงาน,Employee name,สถานะ,หมายเหตุ,เวลา", ...rows].join("\r\n");
+    const csv = ["ลำดับ,งาน,ของรางวัล,รหัสรางวัล,ผู้สนับสนุน,แผนก,รหัสพนักงาน,ชื่อพนักงาน,Employee name,สถานะ,หมายเหตุ,เวลา", ...rows].join("\r\n");
     const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: "lucky-draw-winners.csv" });
     a.click();
@@ -150,6 +151,7 @@ export default function WinnersPage() {
                 <td className="px-3 py-2">
                   {w.prize ?? "-"}
                   {w.prize_code && <span className="ml-2 rounded-md bg-pink-400/15 px-2 py-0.5 text-xs text-pink-200">{w.prize_code}</span>}
+                  {w.prize_sponsor && <div className="text-xs text-emerald-300/80">🤝 {w.prize_sponsor}</div>}
                 </td>
                 <td className="px-3 py-2">{w.employee?.dept}</td>
                 <td className="px-3 py-2 font-mono">{w.employee?.code}</td>

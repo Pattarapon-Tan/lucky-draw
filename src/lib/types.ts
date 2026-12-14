@@ -15,8 +15,11 @@ export type Prize = {
   name: string;
   quantity: number;
   sort_order: number;
-  codes: string[]; // รหัสของรางวัลแต่ละชิ้น (ว่าง = ไม่ใช้รหัส)
+  items: PrizeItem[]; // รายชิ้น (ว่าง = ไม่แยกรายชิ้น)
 };
+
+/** ของรางวัล 1 ชิ้น */
+export type PrizeItem = { code: string; sponsor: string };
 
 export type DrawEvent = {
   id: string;
@@ -29,7 +32,9 @@ export type Winner = {
   id: string;
   prize: string | null;
   prize_id: string | null;
+  prize_item: number | null; // ชิ้นที่ได้ (เริ่มที่ 1)
   prize_code: string | null;
+  prize_sponsor: string | null;
   event_id: string | null;
   note: string | null;
   status: "won" | "forfeited";

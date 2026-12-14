@@ -62,3 +62,8 @@ alter table public.sounds enable row level security;
 -- ===== 004: รหัสของรางวัล =====
 alter table public.prizes add column if not exists codes text[] not null default '{}';
 alter table public.winners add column if not exists prize_code text;
+
+-- ===== 005: ของรางวัลรายชิ้น (รหัส + ผู้สนับสนุน) =====
+alter table public.prizes add column if not exists items jsonb not null default '[]';
+alter table public.winners add column if not exists prize_item int;
+alter table public.winners add column if not exists prize_sponsor text;

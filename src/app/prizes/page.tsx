@@ -5,7 +5,7 @@ import Modal from "@/components/Modal";
 import { formatCodes, parseCodes } from "@/lib/prizeCodes";
 import { api } from "@/lib/api";
 import { thaiDate } from "@/lib/date";
-import type { DrawEvent, Prize, Winner } from "@/lib/types";
+import type { DrawEvent, Prize, PrizeItem, Winner } from "@/lib/types";
 
 export default function PrizesPage() {
   const [events, setEvents] = useState<DrawEvent[]>([]);
@@ -18,6 +18,13 @@ export default function PrizesPage() {
   const [prizeName, setPrizeName] = useState("");
   const [prizeQty, setPrizeQty] = useState(1);
   const [prizeCodes, setPrizeCodes] = useState("");
+  const [prizeSponsor, setPrizeSponsor] = useState("");
+  // แก้ไขรายชิ้น
+  const [itemsOf, setItemsOf] = useState<Prize | null>(null);
+  const [draft, setDraft] = useState<PrizeItem[]>([]);
+  const [rangeText, setRangeText] = useState("");
+  const [sponsorAll, setSponsorAll] = useState("");
+  const [pasteText, setPasteText] = useState("");
   const parsedCodes = useMemo(() => parseCodes(prizeCodes), [prizeCodes]);
 
   const load = useCallback(
@@ -76,14 +83,15 @@ export default function PrizesPage() {
     ev.preventDefault();
     if (!selected || !prizeName.trim()) return;
     void run(async () => {
-      await api("/api/prizes", { method: "POST", json: { event_id: selected.id, name: prizeName, quantity: prizeQty, codes: prizeCodes } });
+      await api("/api/prizes", { method: "POST", json: { event_id: selected.id, name: prizeName, quantity: prizeQty, codes: prizeCodes, sponsor: prizeSponsor } });
       setPrizeName("");
       setPrizeQty(1);
       setPrizeCodes("");
+      setPrizeSponsor("");
     });
   };
 
-  const updatePrize = (p: Prize, patch: Partial<Omit<Prize, "codes">> & { codes?: string }) =>
+  const updatePrize = (p: Prize, patch: Partial<Prize>) =>
     void run(() => api(`/api/prizes/${p.id}`, { method: "PATCH", json: patch }));
 
   const move = (idx: number, dir: -1 | 1) => {
@@ -95,6 +103,49 @@ export default function PrizesPage() {
     void run(() =>
       Promise.all(list.map((p, i) => api(`/api/prizes/${p.id}`, { method: "PATCH", json: { sort_order: i } }))),
     );
+  };
+
+  /** คนที่ได้ของรางวัลแต่ละชิ้น (ชิ้นที่ -> ชื่อ) */
+  const holders = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const w of winners) if (w.prize_id && w.prize_item && w.status === "won") m.set(`${w.prize_id}#${w.prize_item}`, w.employee?.name ?? "");
+    return m;
+  }, [winners]);
+
+  const openItems = (p: Prize) => {
+    setItemsOf(p);
+    setDraft(p.items.length ? p.items.map((x) => ({ ...x })) : Array.from({ length: p.quantity }, () => ({ code: "", sponsor: "" })));
+    setRangeText("");
+    setSponsorAll("");
+    setPasteText("");
+  };
+  const setRow = (i: number, patch: Partial<PrizeItem>) => setDraft((d) => d.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const applyRange = () => {
+    const codes = parseCodes(rangeText);
+    if (!codes.length) return;
+    setDraft((d) => {
+      const next = [...d];
+      codes.forEach((code, i) => (next[i] = { code, sponsor: next[i]?.sponsor ?? "" }));
+      return next;
+    });
+  };
+  const applySponsor = () => setDraft((d) => d.map((x) => ({ ...x, sponsor: sponsorAll.trim() })));
+  const applyPaste = () => {
+    const rows = pasteText
+      .split(/\r?\n/)
+      .map((l) => l.split("\t"))
+      .filter((c) => c.some((v) => v.trim()))
+      .map(([code = "", sponsor = ""]) => ({ code: code.trim(), sponsor: sponsor.trim() }));
+    if (rows.length) setDraft(rows);
+    setPasteText("");
+  };
+  const saveItems = () => {
+    if (!itemsOf) return;
+    if (!draft.length) return alert("ต้องมีอย่างน้อย 1 ชิ้น");
+    void run(async () => {
+      await api(`/api/prizes/${itemsOf.id}`, { method: "PATCH", json: { items: draft, quantity: draft.length } });
+      setItemsOf(null);
+    });
   };
 
   const deletePrize = (p: Prize) => {
@@ -188,6 +239,13 @@ export default function PrizesPage() {
                   onChange={(e) => setPrizeCodes(e.target.value)}
                   title="ใส่เป็นช่วง D001-6 หรือ D001-D006 หรือคั่นด้วยจุลภาค A1, A5, B3"
                 />
+                <input
+                  className="input w-56"
+                  placeholder="ผู้สนับสนุน (ไม่บังคับ)"
+                  value={prizeSponsor}
+                  onChange={(e) => setPrizeSponsor(e.target.value)}
+                  title="ใส่ให้ทุกชิ้น แก้รายชิ้นทีหลังได้ที่ปุ่ม “รายชิ้น”"
+                />
                 <button className="btn-gold" disabled={!prizeName.trim()}>
                   ＋ เพิ่มของรางวัล
                 </button>
@@ -200,7 +258,7 @@ export default function PrizesPage() {
                       <th className="px-3 py-2">ลำดับ</th>
                       <th className="px-3 py-2">ของรางวัล</th>
                       <th className="px-3 py-2">จำนวน</th>
-                      <th className="min-w-[220px] px-3 py-2">รหัส</th>
+                      <th className="min-w-[220px] px-3 py-2">รายละเอียดรายชิ้น</th>
                       <th className="px-3 py-2">แจกแล้ว</th>
                       <th className="px-3 py-2 text-right">จัดการ</th>
                     </tr>
@@ -242,23 +300,19 @@ export default function PrizesPage() {
                               className="w-20 rounded-lg bg-transparent px-2 py-1 outline-none hover:bg-white/5 focus:bg-white/10"
                               defaultValue={p.quantity}
                               onBlur={(e) => Number(e.target.value) !== p.quantity && updatePrize(p, { quantity: Number(e.target.value) })}
-                              disabled={p.codes.length > 0}
-                              title={p.codes.length ? "จำนวนตามรหัส (ลบรหัสออกเพื่อแก้จำนวนเอง)" : undefined}
+                              disabled={p.items.length > 0}
+                              title={p.items.length ? "จำนวนตามรายชิ้น (เพิ่ม/ลบชิ้นได้ที่ปุ่ม “รายชิ้น”)" : undefined}
                             />
                           </td>
                           <td className="px-3 py-2">
-                            <input
-                              key={`${p.id}-${p.codes.join()}`}
-                              className="w-full rounded-lg bg-transparent px-2 py-1 font-mono text-xs outline-none placeholder:text-white/30 hover:bg-white/5 focus:bg-white/10"
-                              placeholder="ไม่ใช้รหัส เช่น D001-6"
-                              defaultValue={formatCodes(p.codes)}
-                              title={p.codes.join(", ")}
-                              onBlur={(e) => {
-                                const next = parseCodes(e.target.value);
-                                if (next.join() !== p.codes.join()) updatePrize(p, { codes: e.target.value });
-                              }}
-                              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                            />
+                            <button
+                              className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-white/5"
+                              onClick={() => openItems(p)}
+                              title="กำหนดรหัสและผู้สนับสนุนของแต่ละชิ้น"
+                            >
+                              <span className="min-w-0 flex-1 truncate text-xs text-white/70">{itemsSummary(p.items)}</span>
+                              <span className="shrink-0 rounded-md bg-white/10 px-2 py-0.5 text-xs">✏️ รายชิ้น</span>
+                            </button>
                           </td>
                           <td className="px-3 py-2">
                             <span className={won >= p.quantity ? "text-emerald-300" : "text-white/70"}>
@@ -276,11 +330,102 @@ export default function PrizesPage() {
                   </tbody>
                 </table>
               </div>
-              <p className="text-xs text-white/40">คลิกที่ชื่อ จำนวน หรือรหัสเพื่อแก้ไขได้ทันที (รหัสใส่เป็นช่วง D001-6 หรือคั่นด้วยจุลภาค และจะแจกตามลำดับ) · ลำดับนี้คือลำดับที่จะสุ่มในหน้าห้องสุ่มรางวัล</p>
+              <p className="text-xs text-white/40">คลิกที่ชื่อหรือจำนวนเพื่อแก้ไขได้ทันที · กด “รายชิ้น” เพื่อกำหนดรหัสและผู้สนับสนุนของแต่ละชิ้น (แจกตามลำดับชิ้น) · ลำดับนี้คือลำดับที่จะสุ่มในหน้าห้องสุ่มรางวัล</p>
             </>
           )}
         </section>
       </div>
+
+      <Modal open={!!itemsOf} onClose={() => setItemsOf(null)} title={`รายชิ้น: ${itemsOf?.name ?? ""}`} wide>
+        {itemsOf && (
+          <div className="flex flex-col gap-3 text-sm">
+            <div className="grid gap-2 md:grid-cols-2">
+              <div className="flex gap-2">
+                <input className="input min-w-0 flex-1" placeholder="รหัสเป็นช่วง เช่น D001-6" value={rangeText} onChange={(e) => setRangeText(e.target.value)} />
+                <button className="btn-ghost whitespace-nowrap" onClick={applyRange} disabled={!rangeText.trim()}>
+                  ใส่รหัส
+                </button>
+              </div>
+              <div className="flex gap-2">
+                <input className="input min-w-0 flex-1" placeholder="ผู้สนับสนุนเดียวกันทุกชิ้น" value={sponsorAll} onChange={(e) => setSponsorAll(e.target.value)} />
+                <button className="btn-ghost whitespace-nowrap" onClick={applySponsor}>
+                  ใส่ทุกชิ้น
+                </button>
+              </div>
+            </div>
+            <details className="rounded-xl bg-white/5 px-3 py-2">
+              <summary className="cursor-pointer text-white/70">📋 วางจาก Excel (2 คอลัมน์: รหัส, ผู้สนับสนุน)</summary>
+              <div className="mt-2 flex flex-col gap-2">
+                <textarea
+                  className="input min-h-28 font-mono text-xs"
+                  placeholder={"D001\tบริษัท A\nD002\tบริษัท B"}
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                />
+                <button className="btn-ghost self-end" onClick={applyPaste} disabled={!pasteText.trim()}>
+                  แทนที่รายการด้วยข้อมูลที่วาง
+                </button>
+              </div>
+            </details>
+            <div className="max-h-[45vh] overflow-auto rounded-xl bg-black/20">
+              <table className="w-full text-left">
+                <thead className="sticky top-0 bg-[#1b0f3a] text-white/60">
+                  <tr>
+                    <th className="w-12 px-3 py-2">ชิ้นที่</th>
+                    <th className="px-3 py-2">รหัส</th>
+                    <th className="px-3 py-2">ผู้สนับสนุน</th>
+                    <th className="px-3 py-2">ผู้ได้รับ</th>
+                    <th className="w-10" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {draft.map((it, i) => {
+                    const holder = holders.get(`${itemsOf.id}#${i + 1}`);
+                    return (
+                      <tr key={i} className="border-t border-white/5">
+                        <td className="px-3 py-1 text-white/50">{i + 1}</td>
+                        <td className="px-2 py-1">
+                          <input className="input py-1 font-mono" aria-label={`รหัสชิ้นที่ ${i + 1}`} value={it.code} onChange={(e) => setRow(i, { code: e.target.value })} />
+                        </td>
+                        <td className="px-2 py-1">
+                          <input className="input py-1" aria-label={`ผู้สนับสนุนชิ้นที่ ${i + 1}`} value={it.sponsor} onChange={(e) => setRow(i, { sponsor: e.target.value })} />
+                        </td>
+                        <td className="max-w-40 truncate px-3 py-1 text-xs text-emerald-300" title={holder}>
+                          {holder ?? <span className="text-white/30">ยังไม่แจก</span>}
+                        </td>
+                        <td className="px-2 py-1">
+                          <button
+                            className="text-rose-300 hover:text-rose-200 disabled:opacity-20"
+                            onClick={() => setDraft((d) => d.filter((_, j) => j !== i))}
+                            disabled={!!holder || draft.length <= 1}
+                            title={holder ? "แจกไปแล้ว ลบไม่ได้" : "ลบชิ้นนี้"}
+                          >
+                            ✕
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button className="btn-ghost" onClick={() => setDraft((d) => [...d, { code: "", sponsor: "" }])}>
+                ＋ เพิ่มชิ้น
+              </button>
+              <span className="text-white/50">รวม {draft.length} ชิ้น</span>
+              <div className="ml-auto flex gap-2">
+                <button className="btn-ghost" onClick={() => setItemsOf(null)}>
+                  ยกเลิก
+                </button>
+                <button className="btn-gold" onClick={saveItems}>
+                  บันทึก
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal open={!!eventForm} onClose={() => setEventForm(null)} title={eventForm?.id ? "แก้ไขงาน" : "สร้างงาน"}>
         {eventForm && (
@@ -316,4 +461,15 @@ export default function PrizesPage() {
       </Modal>
     </div>
   );
+}
+
+/** สรุปรายชิ้นสั้น ๆ: ช่วงรหัส · จำนวนผู้สนับสนุน */
+function itemsSummary(items: PrizeItem[]) {
+  if (!items.length) return "— ยังไม่กำหนด";
+  const codes = items.map((x) => x.code).filter(Boolean);
+  const sponsors = new Set(items.map((x) => x.sponsor).filter(Boolean));
+  const parts = [codes.length ? formatCodes(codes) : "ไม่มีรหัส"];
+  if (sponsors.size === 1) parts.push(`โดย ${[...sponsors][0]}`);
+  else if (sponsors.size > 1) parts.push(`ผู้สนับสนุน ${sponsors.size} ราย`);
+  return parts.join(" · ");
 }

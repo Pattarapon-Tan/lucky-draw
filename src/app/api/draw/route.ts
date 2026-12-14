@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { db, EMPLOYEE_COLS, fail, fetchAll, ok } from "@/lib/db";
-import type { Employee } from "@/lib/types";
+import type { Employee, PrizeItem } from "@/lib/types";
 
 /**
  * สุ่มผู้โชคดี count คน (1-10, ไม่ซ้ำกัน) จากทั้งหมดอย่างเท่าเทียม (ฝั่ง server ด้วย crypto.randomInt) แล้วบันทึกผล
@@ -23,12 +23,12 @@ export async function POST(req: Request) {
     const client = db();
     const eventId = body.eventId || null;
     let prizeName = body.prize?.trim() || null;
-    let freeCodes: string[] = [];
+    let freeItems: (PrizeItem & { no: number })[] = [];
 
     if (body.prizeId) {
       const { data: p, error } = await client
         .from("prizes")
-        .select("id,name,quantity,event_id,codes")
+        .select("id,name,quantity,event_id,items")
         .eq("id", body.prizeId)
         .single();
       if (error) throw error;
@@ -41,17 +41,18 @@ export async function POST(req: Request) {
       if (left <= 0) return fail({ message: `ของรางวัล "${p.name}" ครบจำนวนแล้ว` }, 400);
       if (n > left) return fail({ message: `ของรางวัล "${p.name}" เหลือแค่ ${left} รางวัล` }, 400);
       prizeName = p.name;
-      // รหัสที่ยังไม่ถูกมอบให้ใคร (คนที่สละสิทธิ์ = คืนรหัส) เรียงตามลำดับ
-      if (p.codes?.length) {
+      // ชิ้นที่ยังไม่ถูกมอบให้ใคร (คนที่สละสิทธิ์ = คืนชิ้นนั้น) เรียงตามลำดับ
+      const items = (p.items ?? []) as PrizeItem[];
+      if (items.length) {
         const { data: used, error: e2 } = await client
           .from("winners")
-          .select("prize_code")
+          .select("prize_item")
           .eq("prize_id", p.id)
           .eq("status", "won")
-          .not("prize_code", "is", null);
+          .not("prize_item", "is", null);
         if (e2) throw e2;
-        const taken = new Set(used.map((u) => u.prize_code));
-        freeCodes = (p.codes as string[]).filter((c) => !taken.has(c));
+        const taken = new Set(used.map((u) => u.prize_item));
+        freeItems = items.map((it, i) => ({ ...it, no: i + 1 })).filter((it) => !taken.has(it.no));
       }
     }
 
@@ -82,13 +83,17 @@ export async function POST(req: Request) {
     const { data, error } = await client
       .from("winners")
       .insert(
-        picked.map((e, i) => ({ employee_id: e.id, prize: prizeName, prize_id: body.prizeId || null, prize_code: freeCodes[i] ?? null, event_id: eventId })),
+        picked.map((e, i) => ({ employee_id: e.id, prize: prizeName, prize_id: body.prizeId || null, prize_item: freeItems[i]?.no ?? null,
+          prize_code: freeItems[i]?.code || null,
+          prize_sponsor: freeItems[i]?.sponsor || null,
+          event_id: eventId,
+        })),
       )
-      .select("id,employee_id,prize,prize_id,prize_code,event_id,note,status,created_at");
+      .select("id,employee_id,prize,prize_id,prize_item,prize_code,prize_sponsor,event_id,note,status,created_at");
     if (error) throw error;
     const winners = picked.map((employee) => {
       const row = data.find((d) => d.employee_id === employee.id)!;
-      return { id: row.id, prize: row.prize, prize_id: row.prize_id, prize_code: row.prize_code, event_id: row.event_id, note: row.note, status: row.status, created_at: row.created_at, employee, remaining: pool.length - n };
+      return { id: row.id, prize: row.prize, prize_id: row.prize_id, prize_item: row.prize_item, prize_code: row.prize_code, prize_sponsor: row.prize_sponsor, event_id: row.event_id, note: row.note, status: row.status, created_at: row.created_at, employee, remaining: pool.length - n };
     });
     return ok({ ...winners[0], winners });
   } catch (e) {

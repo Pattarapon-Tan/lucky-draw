@@ -640,7 +640,7 @@ export default function DrawPage() {
                           locked={m.locked}
                           className={`${multiSize(multi.length)} font-extrabold leading-[1.3]`}
                         />
-                        <div className={`${metaSize(multi.length)} flex items-center`}>{m.winner && <WinnerMeta w={m.winner} n={multi.length} />}</div>
+                        <div className={`${metaSize(multi.length)} min-w-0`}>{m.winner && <WinnerMeta w={m.winner} n={multi.length} />}</div>
                       </div>
                     </div>
                   ))}
@@ -686,7 +686,7 @@ export default function DrawPage() {
                               {w.employee.name}
                             </div>
                           )}
-                          <div className={`flex min-w-0 items-center ${metaSize(results.length)}`}>
+                          <div className={`min-w-0 ${metaSize(results.length)}`}>
                             {respin?.index === i ? (
                               <span className="text-[0.75em] text-white/45">กำลังสุ่มแทน...</span>
                             ) : (
@@ -770,6 +770,9 @@ export default function DrawPage() {
                     🏆 {result.prize}
                     {result.prize_code && <span className="ml-3 rounded-lg bg-pink-400/15 px-3 py-0.5 text-pink-200">{result.prize_code}</span>}
                   </div>
+                )}
+                {result.prize_sponsor && (
+                  <div className="text-xl text-white/70 md:text-2xl">🤝 สนับสนุนโดย {result.prize_sponsor}</div>
                 )}
                 <div className="w-full px-2 py-4">
                   <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-3xl text-white/85 md:text-5xl">
@@ -890,13 +893,20 @@ const metaSize = (n: number) =>
 
 function WinnerMeta({ w, n }: { w: DrawResult; n: number }) {
   return (
-    <span className={`flex min-w-0 items-center gap-3 ${metaSize(n)}`}>
-      <span className="shrink-0 rounded-lg bg-sky-400/20 px-3 font-bold text-sky-100">{w.employee.dept || "-"}</span>
-      {w.prize_code && <span className="shrink-0 rounded-md bg-pink-400/15 px-2 text-[0.75em] text-pink-200">🎁 {w.prize_code}</span>}
-      <span className="truncate text-[0.75em] text-white/60">
-        {w.employee.code || "-"}
-        {w.employee.name_en && <span className="text-white/40"> · {w.employee.name_en}</span>}
+    <span className={`flex min-w-0 flex-col ${metaSize(n)}`}>
+      <span className="flex min-w-0 items-center gap-3">
+        <span className="shrink-0 rounded-lg bg-sky-400/20 px-3 font-bold text-sky-100">{w.employee.dept || "-"}</span>
+        {w.prize_code && <span className="shrink-0 rounded-md bg-pink-400/15 px-2 text-[0.75em] text-pink-200">🎁 {w.prize_code}</span>}
+        <span className="truncate text-[0.75em] text-white/60">
+          {w.employee.code || "-"}
+          {w.employee.name_en && <span className="text-white/40"> · {w.employee.name_en}</span>}
+        </span>
       </span>
+      {w.prize_sponsor && (
+        <span className="truncate text-[0.65em] text-emerald-200/90" title={`สนับสนุนโดย ${w.prize_sponsor}`}>
+          🤝 สนับสนุนโดย {w.prize_sponsor}
+        </span>
+      )}
     </span>
   );
 }

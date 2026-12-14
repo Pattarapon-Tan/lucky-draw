@@ -12,19 +12,19 @@ export async function PATCH(req: Request, { params }: Ctx) {
       if (body.status !== "won" && body.status !== "forfeited") return fail({ message: "สถานะไม่ถูกต้อง" }, 400);
       update.status = body.status;
       if (body.status === "won") {
-        // กลับมาเป็น "ได้รับรางวัล": รหัสของรางวัลต้องยังไม่ถูกมอบให้คนอื่น
-        const { data: w, error: e1 } = await db().from("winners").select("prize_id,prize_code").eq("id", id).single();
+        // กลับมาเป็น "ได้รับรางวัล": ชิ้นนั้นต้องยังไม่ถูกมอบให้คนอื่น
+        const { data: w, error: e1 } = await db().from("winners").select("prize_id,prize_item,prize_code").eq("id", id).single();
         if (e1) throw e1;
-        if (w.prize_id && w.prize_code) {
+        if (w.prize_id && w.prize_item) {
           const { count, error: e2 } = await db()
             .from("winners")
             .select("id", { count: "exact", head: true })
             .eq("prize_id", w.prize_id)
-            .eq("prize_code", w.prize_code)
+            .eq("prize_item", w.prize_item)
             .eq("status", "won")
             .neq("id", id);
           if (e2) throw e2;
-          if (count) return fail({ message: `รหัสรางวัล ${w.prize_code} ถูกมอบให้คนอื่นไปแล้ว` }, 409);
+          if (count) return fail({ message: `ของรางวัลชิ้นที่ ${w.prize_item}${w.prize_code ? ` (${w.prize_code})` : ""} ถูกมอบให้คนอื่นไปแล้ว` }, 409);
         }
       }
     }

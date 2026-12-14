@@ -37,3 +37,14 @@ export function formatCodes(codes: string[]): string {
   }
   return parts.join(", ");
 }
+
+/** ทำความสะอาดรายชิ้นจาก client: ตัดช่องว่าง ตัดแถวว่างท้ายรายการ */
+export function normalizeItems(input: unknown): { code: string; sponsor: string }[] {
+  if (!Array.isArray(input)) return [];
+  const items = input.slice(0, MAX_CODES).map((x) => ({
+    code: String((x as { code?: unknown })?.code ?? "").replace(/\s+/g, " ").trim().slice(0, 100),
+    sponsor: String((x as { sponsor?: unknown })?.sponsor ?? "").replace(/\s+/g, " ").trim().slice(0, 200),
+  }));
+  while (items.length && !items.at(-1)!.code && !items.at(-1)!.sponsor) items.pop();
+  return items;
+}
