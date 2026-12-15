@@ -93,6 +93,60 @@ export default function WinnersPage() {
     URL.revokeObjectURL(url);
   };
 
+  const [exporting, setExporting] = useState(false);
+  /** Excel: ชีท 1 = ใครได้อะไร (เรียงตามงาน → ลำดับของรางวัล → ชิ้นที่) · ชีท 2 = ผู้สละสิทธิ์ */
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      const { default: writeXlsxFile } = await import("write-excel-file/browser");
+      const evOrder = new Map(events.map((e, i) => [e.id, i]));
+      const prizeOrder = new Map(events.flatMap((e) => (e.prizes ?? []).map((p) => [p.id, p.sort_order] as const)));
+      const time = (w: Winner) => new Date(w.created_at).toLocaleString("th-TH");
+      const head = (cols: string[]) => cols.map((value) => ({ value, fontWeight: "bold" as const, backgroundColor: "#FDEAA8" }));
+      const wonRows = shown
+        .filter((w) => w.status === "won")
+        .sort(
+          (a, b) =>
+            (evOrder.get(a.event_id ?? "") ?? 1e9) - (evOrder.get(b.event_id ?? "") ?? 1e9) ||
+            (prizeOrder.get(a.prize_id ?? "") ?? 1e9) - (prizeOrder.get(b.prize_id ?? "") ?? 1e9) ||
+            (a.prize ?? "").localeCompare(b.prize ?? "", "th") ||
+            (a.prize_item ?? 1e9) - (b.prize_item ?? 1e9) ||
+            a.created_at.localeCompare(b.created_at),
+        );
+      const lostRows = shown.filter((w) => w.status === "forfeited").sort((a, b) => a.created_at.localeCompare(b.created_at));
+      const person = (w: Winner) => [w.employee?.dept ?? "", w.employee?.code ?? "", w.employee?.name ?? "", w.employee?.name_en ?? ""];
+      const ev = events.find((e) => e.id === filter);
+      const label = filter === "" ? "ทุกงาน" : filter === NO_EVENT ? "ไม่ระบุงาน" : (ev?.name ?? "งาน");
+      const blob = await writeXlsxFile([
+        {
+          sheet: "ผู้ได้รับรางวัล",
+          stickyRowsCount: 1,
+          columns: [{ width: 7 }, { width: 18 }, { width: 32 }, { width: 12 }, { width: 22 }, { width: 18 }, { width: 14 }, { width: 28 }, { width: 28 }, { width: 24 }, { width: 20 }],
+          data: [
+            head(["ลำดับ", "งาน", "ของรางวัล", "รหัสรางวัล", "ผู้สนับสนุน", "แผนก", "รหัสพนักงาน", "ชื่อพนักงาน", "Employee name", "หมายเหตุ", "เวลาที่สุ่มได้"]),
+            ...wonRows.map((w, i) => [i + 1, w.event?.name ?? "", w.prize ?? "", w.prize_code ?? "", w.prize_sponsor ?? "", ...person(w), w.note ?? "", time(w)]),
+          ],
+        },
+        {
+          sheet: "สละสิทธิ์",
+          stickyRowsCount: 1,
+          columns: [{ width: 7 }, { width: 18 }, { width: 32 }, { width: 12 }, { width: 18 }, { width: 14 }, { width: 28 }, { width: 28 }, { width: 24 }, { width: 20 }],
+          data: [
+            head(["ลำดับ", "งาน", "ของรางวัลที่สละ", "รหัสรางวัล", "แผนก", "รหัสพนักงาน", "ชื่อพนักงาน", "Employee name", "หมายเหตุ", "เวลาที่สุ่มได้"]),
+            ...lostRows.map((w, i) => [i + 1, w.event?.name ?? "", w.prize ?? "", w.prize_code ?? "", ...person(w), w.note ?? "", time(w)]),
+          ],
+        },
+      ]).toBlob();
+      const url = URL.createObjectURL(blob);
+      Object.assign(document.createElement("a"), { href: url, download: `ผู้โชคดี_${label.replace(/[\\/:*?"<>|]/g, "-")}.xlsx` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      alert((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const won = shown.filter((w) => w.status === "won").length;
 
   return (
@@ -113,6 +167,9 @@ export default function WinnersPage() {
           ))}
           <option value={NO_EVENT}>ไม่ระบุงาน</option>
         </select>
+        <button className="btn-gold" onClick={() => void exportExcel()} disabled={!shown.length || exporting}>
+          📊 {exporting ? "กำลังสร้างไฟล์..." : "Export Excel"}
+        </button>
         <button className="btn-ghost" onClick={exportCsv} disabled={!shown.length}>
           📤 Export CSV
         </button>
