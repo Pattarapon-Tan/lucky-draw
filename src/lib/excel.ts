@@ -1,6 +1,7 @@
 import readXlsxFile from "read-excel-file/browser";
 import { normalizeEmployee } from "./clean";
 import type { EmployeeInput } from "./types";
+import type { Sheet } from "write-excel-file/browser";
 
 type Field = keyof EmployeeInput;
 
@@ -65,4 +66,16 @@ export async function parseEmployeesExcel(file: File): Promise<{ rows: EmployeeI
   const noName = rows.filter((r) => !r.name).length;
   if (noName) warnings.push(`มี ${noName} แถวที่ไม่มีชื่อ`);
   return { rows, warnings };
+}
+
+/** แถวหัวตาราง: ตัวหนา พื้นทอง */
+export const headRow = (cols: string[]) => cols.map((value) => ({ value, fontWeight: "bold" as const, backgroundColor: "#FDEAA8" }));
+
+/** สร้างไฟล์ .xlsx แล้วดาวน์โหลด (โหลดไลบรารีเฉพาะตอนกด) */
+export async function downloadXlsx(sheets: Sheet<Blob>[], name: string) {
+  const { default: writeXlsxFile } = await import("write-excel-file/browser");
+  const blob = await writeXlsxFile(sheets).toBlob();
+  const url = URL.createObjectURL(blob);
+  Object.assign(document.createElement("a"), { href: url, download: `${name.replace(/[\\/:*?"<>|]/g, "-")}.xlsx` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

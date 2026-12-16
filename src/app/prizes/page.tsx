@@ -5,6 +5,7 @@ import Modal from "@/components/Modal";
 import { formatCodes, parseCodes } from "@/lib/prizeCodes";
 import { api } from "@/lib/api";
 import { thaiDate } from "@/lib/date";
+import { downloadXlsx, headRow } from "@/lib/excel";
 import type { DrawEvent, Prize, PrizeItem, Winner } from "@/lib/types";
 
 export default function PrizesPage() {
@@ -153,6 +154,72 @@ export default function PrizesPage() {
     void run(() => api(`/api/prizes/${p.id}`, { method: "DELETE" }));
   };
 
+  const [exporting, setExporting] = useState(false);
+  /** Excel ของงานที่เลือก: ชีท 1 = สรุปของรางวัล · ชีท 2 = รายชิ้น (ใครได้ชิ้นไหน / ยังไม่แจก) */
+  const exportPrizes = async () => {
+    if (!selected) return;
+    setExporting(true);
+    try {
+      const won = winners.filter((w) => w.status === "won" && w.event_id === selected.id);
+      const summary = selected.prizes.map((p, i) => {
+        const given = won.filter((w) => w.prize_id === p.id).length;
+        const codes = p.items.map((x) => x.code).filter(Boolean);
+        const sponsors = [...new Set(p.items.map((x) => x.sponsor).filter(Boolean))];
+        return [i + 1, p.name, p.quantity, given, Math.max(0, p.quantity - given), codes.length ? formatCodes(codes) : "", sponsors.join(", ")];
+      });
+      const sum = (col: number) => summary.reduce((s, r) => s + (r[col] as number), 0);
+      const bold = (value: string | number) => ({ value, fontWeight: "bold" as const });
+
+      const units: (string | number)[][] = [];
+      for (const p of selected.prizes) {
+        const mine = won.filter((w) => w.prize_id === p.id).sort((a, b) => a.created_at.localeCompare(b.created_at));
+        // แยกรายชิ้น: จับคู่ตามชิ้นที่ · ไม่แยกรายชิ้น: เรียงตามลำดับที่สุ่มได้
+        const holder = (n: number) => (p.items.length ? mine.find((w) => w.prize_item === n) : mine[n - 1]);
+        for (let n = 1; n <= Math.max(p.quantity, p.items.length ? 0 : mine.length); n++) {
+          const it = p.items[n - 1];
+          const w = holder(n);
+          units.push([
+            units.length + 1,
+            p.name,
+            n,
+            it?.code ?? "",
+            it?.sponsor ?? "",
+            w ? "แจกแล้ว" : "ยังไม่แจก",
+            w?.employee?.name ?? "",
+            w?.employee?.dept ?? "",
+            w?.employee?.code ?? "",
+          ]);
+        }
+      }
+
+      await downloadXlsx(
+        [
+          {
+            sheet: "สรุปของรางวัล",
+            stickyRowsCount: 1,
+            columns: [{ width: 7 }, { width: 36 }, { width: 9 }, { width: 9 }, { width: 9 }, { width: 22 }, { width: 40 }],
+            data: [
+              headRow(["ลำดับ", "ของรางวัล", "จำนวน", "แจกแล้ว", "คงเหลือ", "รหัสรางวัล", "ผู้สนับสนุน"]),
+              ...summary,
+              [null, bold("รวม"), bold(sum(2)), bold(sum(3)), bold(sum(4)), null, null],
+            ],
+          },
+          {
+            sheet: "รายชิ้น",
+            stickyRowsCount: 1,
+            columns: [{ width: 7 }, { width: 36 }, { width: 8 }, { width: 12 }, { width: 24 }, { width: 11 }, { width: 28 }, { width: 18 }, { width: 14 }],
+            data: [headRow(["ลำดับ", "ของรางวัล", "ชิ้นที่", "รหัสรางวัล", "ผู้สนับสนุน", "สถานะ", "ผู้ได้รับ", "แผนก", "รหัสพนักงาน"]), ...units],
+          },
+        ],
+        `ของรางวัล_${selected.name}`,
+      );
+    } catch (e) {
+      alert((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const totalQty = selected?.prizes.reduce((s, p) => s + p.quantity, 0) ?? 0;
   const totalWon = selected?.prizes.reduce((s, p) => s + (wonCount.get(p.id) ?? 0), 0) ?? 0;
 
@@ -202,6 +269,9 @@ export default function PrizesPage() {
                     {selected.event_date ? thaiDate(selected.event_date) : "ไม่ระบุวันที่"} · แจกแล้ว {totalWon}/{totalQty} รางวัล
                   </p>
                 </div>
+                <button className="btn-ghost text-sm" onClick={() => void exportPrizes()} disabled={!selected.prizes.length || exporting}>
+                  📊 {exporting ? "กำลังสร้างไฟล์..." : "Export Excel"}
+                </button>
                 <button
                   className="btn-ghost text-sm"
                   onClick={() => setEventForm({ id: selected.id, name: selected.name, event_date: selected.event_date ?? "" })}

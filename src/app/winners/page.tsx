@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { eventLabel } from "@/lib/date";
+import { downloadXlsx, headRow } from "@/lib/excel";
 import type { DrawEvent, Winner } from "@/lib/types";
 
 const NO_EVENT = "__none__";
@@ -98,11 +99,9 @@ export default function WinnersPage() {
   const exportExcel = async () => {
     setExporting(true);
     try {
-      const { default: writeXlsxFile } = await import("write-excel-file/browser");
       const evOrder = new Map(events.map((e, i) => [e.id, i]));
       const prizeOrder = new Map(events.flatMap((e) => (e.prizes ?? []).map((p) => [p.id, p.sort_order] as const)));
       const time = (w: Winner) => new Date(w.created_at).toLocaleString("th-TH");
-      const head = (cols: string[]) => cols.map((value) => ({ value, fontWeight: "bold" as const, backgroundColor: "#FDEAA8" }));
       const wonRows = shown
         .filter((w) => w.status === "won")
         .sort(
@@ -117,13 +116,13 @@ export default function WinnersPage() {
       const person = (w: Winner) => [w.employee?.dept ?? "", w.employee?.code ?? "", w.employee?.name ?? "", w.employee?.name_en ?? ""];
       const ev = events.find((e) => e.id === filter);
       const label = filter === "" ? "ทุกงาน" : filter === NO_EVENT ? "ไม่ระบุงาน" : (ev?.name ?? "งาน");
-      const blob = await writeXlsxFile([
+      await downloadXlsx([
         {
           sheet: "ผู้ได้รับรางวัล",
           stickyRowsCount: 1,
           columns: [{ width: 7 }, { width: 18 }, { width: 32 }, { width: 12 }, { width: 22 }, { width: 18 }, { width: 14 }, { width: 28 }, { width: 28 }, { width: 24 }, { width: 20 }],
           data: [
-            head(["ลำดับ", "งาน", "ของรางวัล", "รหัสรางวัล", "ผู้สนับสนุน", "แผนก", "รหัสพนักงาน", "ชื่อพนักงาน", "Employee name", "หมายเหตุ", "เวลาที่สุ่มได้"]),
+            headRow(["ลำดับ", "งาน", "ของรางวัล", "รหัสรางวัล", "ผู้สนับสนุน", "แผนก", "รหัสพนักงาน", "ชื่อพนักงาน", "Employee name", "หมายเหตุ", "เวลาที่สุ่มได้"]),
             ...wonRows.map((w, i) => [i + 1, w.event?.name ?? "", w.prize ?? "", w.prize_code ?? "", w.prize_sponsor ?? "", ...person(w), w.note ?? "", time(w)]),
           ],
         },
@@ -132,14 +131,11 @@ export default function WinnersPage() {
           stickyRowsCount: 1,
           columns: [{ width: 7 }, { width: 18 }, { width: 32 }, { width: 12 }, { width: 18 }, { width: 14 }, { width: 28 }, { width: 28 }, { width: 24 }, { width: 20 }],
           data: [
-            head(["ลำดับ", "งาน", "ของรางวัลที่สละ", "รหัสรางวัล", "แผนก", "รหัสพนักงาน", "ชื่อพนักงาน", "Employee name", "หมายเหตุ", "เวลาที่สุ่มได้"]),
+            headRow(["ลำดับ", "งาน", "ของรางวัลที่สละ", "รหัสรางวัล", "แผนก", "รหัสพนักงาน", "ชื่อพนักงาน", "Employee name", "หมายเหตุ", "เวลาที่สุ่มได้"]),
             ...lostRows.map((w, i) => [i + 1, w.event?.name ?? "", w.prize ?? "", w.prize_code ?? "", ...person(w), w.note ?? "", time(w)]),
           ],
         },
-      ]).toBlob();
-      const url = URL.createObjectURL(blob);
-      Object.assign(document.createElement("a"), { href: url, download: `ผู้โชคดี_${label.replace(/[\\/:*?"<>|]/g, "-")}.xlsx` }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      ], `ผู้โชคดี_${label}`);
     } catch (e) {
       alert((e as Error).message);
     } finally {
